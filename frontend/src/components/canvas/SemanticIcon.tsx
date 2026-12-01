@@ -6,6 +6,8 @@ const paths: Record<SemanticIconName, React.ReactNode> = {
   phone: <path d="M7 3h4l2 5-3 2a16 16 0 0 0 8 8l2-3 5 2v4c0 2-2 3-4 3C11 23 1 13 1 5c0-2 2-2 6-2Z" />,
   chat: <><path d="M3 4h22v15H12l-6 4v-4H3Z" /><path d="M8 10h12M8 14h8" /></>,
   calendar: <><rect x="3" y="5" width="22" height="20" rx="3" /><path d="M8 2v6M20 2v6M3 11h22M9 17h4v4H9Z" /></>,
+  'shopping-bag': <><path d="M5 8h18l2 17H3L5 8Z" /><path d="M9 11V7a5 5 0 0 1 10 0v4" /></>,
+  speaker: <><path d="M4 10h5l6-5v18l-6-5H4Z" /><path d="M19 10a6 6 0 0 1 0 8M22 7a10 10 0 0 1 0 14" /></>,
   monitor: <><rect x="2" y="3" width="24" height="17" rx="3" /><path d="m12 8 6 4-6 4ZM9 25h10M14 20v5" /></>,
   support: <><path d="M4 15v-3a10 10 0 0 1 20 0v3" /><rect x="2" y="13" width="5" height="9" rx="2" /><rect x="21" y="13" width="5" height="9" rx="2" /><path d="M21 22c-1 3-4 4-7 4" /></>,
   mail: <><rect x="2" y="5" width="24" height="18" rx="3" /><path d="m3 8 11 8L25 8" /></>,

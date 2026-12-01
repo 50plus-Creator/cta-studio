@@ -13,8 +13,31 @@ const MediaPanel = ({ data, onChange }: Props) => {
   const [embedInput, setEmbedInput] = useState(type === 'embed' ? media?.src ?? '' : '')
   const latest = useRef({ data, onChange })
   const request = useRef<AbortController | null>(null)
+  const mainAdRequest = useRef<AbortController | null>(null)
+  const [mainAdStatus, setMainAdStatus] = useState('')
   useEffect(() => { latest.current = { data, onChange } }, [data, onChange])
-  useEffect(() => () => request.current?.abort(), [])
+  useEffect(() => () => { request.current?.abort(); mainAdRequest.current?.abort() }, [])
+
+  const updateMainAd = (src: string) => {
+    const current = latest.current
+    current.onChange({ ...current.data, assets: { ...current.data.assets, mainAdVideo: { src } } })
+  }
+
+  const uploadMainAd = async (file?: File) => {
+    if (!file) return
+    mainAdRequest.current?.abort()
+    const controller = new AbortController()
+    mainAdRequest.current = controller
+    setMainAdStatus('Uploading main advertisement…')
+    try {
+      const result = await uploadVideo(file, controller.signal)
+      if (controller.signal.aborted) return
+      updateMainAd(result.url)
+      setMainAdStatus('Main advertisement uploaded')
+    } catch (error) {
+      if (!controller.signal.aborted) setMainAdStatus(error instanceof Error ? error.message : 'Main advertisement upload failed.')
+    }
+  }
 
   const updateMedia = (next: MediaAsset) => {
     const current = latest.current
@@ -49,10 +72,27 @@ const MediaPanel = ({ data, onChange }: Props) => {
 
   return <section className="media-panel">
     <strong>Media</strong>
+    <label>Main ad video path or URL<input value={data.assets.mainAdVideo?.src ?? ''} onChange={(event) => {
+      mainAdRequest.current?.abort()
+      setMainAdStatus('')
+      updateMainAd(event.target.value)
+    }} /></label>
+    <label>Choose main ad MP4<input type="file" accept=".mp4,video/mp4" onChange={(event) => { void uploadMainAd(event.target.files?.[0]); event.target.value = '' }} /></label>
+    {mainAdStatus && <small role="status">{mainAdStatus}</small>}
     <label>Media Type<select value={type} onChange={(event) => chooseType(event.target.value as MediaType)}>
       <option value="image">Image</option><option value="video">Local Video</option><option value="embed">Embed Video</option>
     </select></label>
     {type === 'video' && <>
+      <label>BGM volume (%)<input type="number" min="0" max="100" value={Math.round((media?.volume ?? 1) * 100)} onChange={(event) => {
+        const value = event.target.valueAsNumber
+        if (Number.isFinite(value)) updateMedia({ ...media!, volume: Math.min(100, Math.max(0, value)) / 100 })
+      }} /></label>
+      <label>Video path or URL<input value={media?.src ?? ''} onChange={(event) => {
+        request.current?.abort()
+        setStatus('')
+        setError('')
+        updateMedia({ ...media, type: 'video', src: event.target.value, id: undefined, alt: undefined })
+      }} /></label>
       <label>Choose Video<input type="file" accept=".mp4,.webm,video/mp4,video/webm" onChange={(event) => { void upload(event.target.files?.[0]); event.target.value = '' }} /></label>
       <small>MP4 / WebM · up to 512 MB</small>
       {media?.src && <small className="media-source">{media.alt ?? media.src}</small>}

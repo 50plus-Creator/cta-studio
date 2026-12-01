@@ -150,7 +150,14 @@
 .template-renderer[data-project-id="brivion-campaign-v1"] .canvas-footer-copy { justify-items:center; max-width:100%; text-align:center; }
 .canvas-motion-media { position:relative; width:100%; height:100%; overflow:hidden; background:#111827; isolation:isolate; }
 .canvas-motion-media video,.canvas-motion-media iframe { display:block; width:100%; height:100%; border:0; object-fit:contain; }
+.canvas-video-sound { position:absolute; top:16px; right:16px; z-index:3; width:64px; height:64px; display:grid; place-items:center; padding:12px; border:2px solid #fff9; border-radius:50%; background:#071827e8; color:white; cursor:pointer; }
+.canvas-video-sound svg { width:100%; height:100%; }
+.canvas-video-sound[aria-pressed="false"] svg { opacity:.65; }
+.visual-qr a { display:block; }
 .canvas-media-overlay { position:absolute; z-index:3; left:24px; right:24px; bottom:66px; display:flex; align-items:center; gap:20px; padding:18px 24px; border-radius:14px; color:#fff; background:rgba(10,20,35,.86); pointer-events:none; overflow-wrap:anywhere; }
+a.visual-action-card, a.canvas-media-overlay { color:inherit; text-decoration:none; }
+a.canvas-media-overlay { color:#fff; pointer-events:auto; }
+a.visual-action-card:focus-visible, a.canvas-media-overlay:focus-visible { outline:3px solid #fff; outline-offset:-5px; box-shadow:inset 0 0 0 7px #182736; }
 .canvas-media-overlay i { width:42px; height:42px; flex:0 0 42px; }
 .canvas-media-overlay strong { display:block; font-size:30px; line-height:1.2; }
 .canvas-media-overlay span { display:block; margin-top:6px; font-size:20px; }

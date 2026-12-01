@@ -25,9 +25,9 @@ const realEstateProject: CTAProject = {
     ja: { headline: '都心と自然をつなぐ新しい住まい', message: '便利な交通、開放的な眺望、快適な設備を備えた住まいです。', features: ['ベッドルーム2室', 'バスルーム1室', '専有面積1,200 sqft', '眺望の良いバルコニー'] },
   },
   actions: [
-    { id: 'phone', actionType: 'phone', target: 'tel:01012345678', style: 'primary', icon: { name: 'phone' }, content: { ko: { label: '전화상담', subtitle: '전문 상담원 연결' }, en: { label: 'Call Us', subtitle: 'Speak with an advisor' }, ja: { label: '電話相談', subtitle: '担当者に相談' } } },
-    { id: 'kakao', actionType: 'message', target: 'https://open.kakao.com/', style: 'secondary', icon: { name: 'chat' }, content: { ko: { label: '카카오톡 상담', subtitle: '빠른 채팅 상담' }, en: { label: 'KakaoTalk', subtitle: 'Quick chat consultation' }, ja: { label: 'カカオトーク相談', subtitle: 'チャットで相談' } } },
-    { id: 'visit', actionType: 'link', target: 'https://www.acme-realty.example/visit', style: 'tertiary', icon: { name: 'calendar' }, content: { ko: { label: '방문예약', subtitle: '모델하우스 예약' }, en: { label: 'Book a Visit', subtitle: 'Reserve a viewing' }, ja: { label: '来場予約', subtitle: '見学を予約' } } },
+    { id: 'phone', actionType: 'phone', style: 'primary', icon: { name: 'phone' }, content: { ko: { label: '전화상담', subtitle: '전문 상담원 연결' }, en: { label: 'Call Us', subtitle: 'Speak with an advisor' }, ja: { label: '電話相談', subtitle: '担当者に相談' } } },
+    { id: 'kakao', actionType: 'message', style: 'secondary', icon: { name: 'chat' }, content: { ko: { label: '카카오톡 상담', subtitle: '빠른 채팅 상담' }, en: { label: 'KakaoTalk', subtitle: 'Quick chat consultation' }, ja: { label: 'カカオトーク相談', subtitle: 'チャットで相談' } } },
+    { id: 'visit', actionType: 'link', style: 'tertiary', icon: { name: 'calendar' }, content: { ko: { label: '방문예약', subtitle: '모델하우스 예약' }, en: { label: 'Book a Visit', subtitle: 'Reserve a viewing' }, ja: { label: '来場予約', subtitle: '見学を予約' } } },
   ],
   contact: { website: 'www.acme-realty.example', phone: '010-1234-5678', location: { ko: '서울', en: 'Seoul', ja: 'ソウル' }, qrDestination: 'https://www.acme-realty.example' },
   assets: { hero: { src: heroImage } },

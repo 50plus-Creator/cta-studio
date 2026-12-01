@@ -1,7 +1,7 @@
 export type ProjectStatus = 'draft' | 'concept' | 'archived'
 export type Locale = 'ko' | 'en' | 'ja'
 export type ProjectType = 'real-estate' | 'education' | 'youtube' | 'social-media' | 'business-promotion' | 'generic'
-export type ActionType = 'link' | 'phone' | 'email' | 'message' | 'share' | 'custom'
+export type ActionType = 'link' | 'phone' | 'email' | 'message' | 'kakao' | 'purchase' | 'booking' | 'website' | 'sms' | 'share' | 'custom'
 export type ActionStyle = 'primary' | 'secondary' | 'tertiary'
 export type VisualExportFormat = 'png' | 'jpg' | 'webp' | 'video'
 export type IntegrationOutputType = 'json' | 'api'
@@ -10,7 +10,7 @@ export type MetadataValue = string | number | boolean | string[]
 export type TextStyleRole = 'eyebrow' | 'headline' | 'supporting' | 'body' | 'caption' | 'ctaLabel' | 'ctaSubtitle'
 export type VisualSectionType = 'brand' | 'headline' | 'hero' | 'features' | 'actions' | 'contact' | 'footer'
 export type SectionVariant = 'default' | 'audience-cards' | 'icon-grid' | 'premium-cards' | 'qr-panel'
-export type SemanticIconName = 'phone' | 'chat' | 'calendar' | 'monitor' | 'support' | 'mail' | 'link' | 'administrator' | 'teacher' | 'student' | 'ai-learning' | 'analytics' | 'classroom' | 'growth'
+export type SemanticIconName = 'phone' | 'chat' | 'calendar' | 'shopping-bag' | 'speaker' | 'monitor' | 'support' | 'mail' | 'link' | 'administrator' | 'teacher' | 'student' | 'ai-learning' | 'analytics' | 'classroom' | 'growth'
 export type IconReference = { name?: SemanticIconName; assetId?: string; src?: string }
 export type SectionItemVisual = { icon?: IconReference; image?: AssetReference }
 export type TextStyle = { fontRole: 'headingFont' | 'bodyFont'; fontSize: number; fontWeight: number; lineHeight: number; color: string; letterSpacing?: number; textAlign?: 'left' | 'center' | 'right' }
@@ -45,7 +45,7 @@ export type Typography = { headingFont: FontReference; bodyFont: FontReference }
 export type BrandColors = { primary?: string; secondary?: string; accent?: string; text?: string; background?: string }
 export type AssetReference = { assetId?: string; src?: string; alt?: string }
 export type MediaType = 'image' | 'video' | 'embed'
-export type MediaAsset = { id?: string; type: MediaType; src: string; alt?: string; autoplay?: boolean; loop?: boolean; muted?: boolean; ctaDisplay?: 'always' | 'last-seconds' | 'hidden'; ctaLastSeconds?: number }
+export type MediaAsset = { id?: string; type: MediaType; src: string; alt?: string; autoplay?: boolean; loop?: boolean; muted?: boolean; volume?: number; ctaDisplay?: 'always' | 'last-seconds' | 'hidden'; ctaLastSeconds?: number }
 export type ContactItem = { id: string; type: string; label?: string; value: string }
 export type LocalizedText = Record<Locale, string>
 export type LocalizedContent = { headline: string; message: string; features: string[] }
@@ -61,6 +61,8 @@ export type CTAAction = {
   actionType: ActionType
   target?: string
   style: ActionStyle
+  color?: string
+  hidden?: boolean
   icon?: IconReference
   content: Record<Locale, LocalizedActionContent>
 }
@@ -74,6 +76,8 @@ export type CTAProject = {
   content: Record<Locale, LocalizedContent>
   actions: CTAAction[]
   contact: {
+    title?: LocalizedText
+    description?: LocalizedText
     website?: string
     phone?: string
     email?: string
@@ -82,11 +86,12 @@ export type CTAProject = {
     qrImage?: AssetReference
     contactItems?: ContactItem[]
   }
-  assets: { media?: MediaAsset; logo?: AssetReference; hero?: AssetReference; background?: AssetReference; decorative?: AssetReference; gallery?: AssetReference[] }
+  assets: { media?: MediaAsset; mainAdVideo?: AssetReference; logo?: AssetReference; hero?: AssetReference; background?: AssetReference; decorative?: AssetReference; gallery?: AssetReference[] }
   outputSettings: { width: number; height: number; format: VisualExportFormat; transparent: boolean }
   integrationOutput: { enabled: boolean; type?: IntegrationOutputType }
   labels: Record<Locale, ProjectLocaleLabels>
   sectionContent: Record<Locale, Record<string, LocalizedSectionContent>>
+  headlineEyebrow?: LocalizedText
   visual: VisualCanvasConfig
   // Flexible template/project data. A template config may define validation rules in a later phase.
   metadata: Record<string, MetadataValue>
