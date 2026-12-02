@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import type { CTAProject, TextStyleRole, VisualSection } from '../../types/template'
+import { isDigitalSignage } from '../../utils/advertising'
 
 type Props = { data: CTAProject; onChange: (data: CTAProject) => void }
 const roles: TextStyleRole[] = ['eyebrow', 'headline', 'supporting', 'body', 'caption', 'ctaLabel', 'ctaSubtitle']
@@ -7,7 +8,8 @@ const roles: TextStyleRole[] = ['eyebrow', 'headline', 'supporting', 'body', 'ca
 const VisualSettings = ({ data, onChange }: Props) => {
   const [sectionId, setSectionId] = useState(data.visual.sections[0].id)
   const [role, setRole] = useState<TextStyleRole>('headline')
-  const selected = data.visual.sections.find((section) => section.id === sectionId) ?? data.visual.sections[0]
+  const sections = data.visual.sections.filter((section) => !isDigitalSignage(data) || section.type !== 'actions')
+  const selected = sections.find((section) => section.id === sectionId) ?? sections[0]
   const activeRole = selected.style.textStyles[role] ? role : (Object.keys(selected.style.textStyles)[0] as TextStyleRole | undefined)
   const textStyle = activeRole ? selected.style.textStyles[activeRole] : undefined
   const updateSection = (updater: (section: VisualSection) => VisualSection) => onChange({ ...data, visual: { ...data.visual, sections: data.visual.sections.map((section) => section.id === selected.id ? updater(section) : section) } })
@@ -18,7 +20,7 @@ const VisualSettings = ({ data, onChange }: Props) => {
   return <section className="visual-settings">
     <strong>Visual editor</strong>
     <label>Canvas background<div className="color-field"><input type="color" value={data.visual.background} onChange={(event) => onChange({ ...data, visual: { ...data.visual, background: event.target.value } })} /><input value={data.visual.background} onChange={(event) => onChange({ ...data, visual: { ...data.visual, background: event.target.value } })} /></div></label>
-    <label>Section<select aria-label="Section" value={selected.id} onChange={(event) => setSectionId(event.target.value)}>{[...data.visual.sections].sort((a, b) => a.order - b.order).map((section) => <option value={section.id} key={section.id}>{section.type} · {section.variant ?? 'default'}</option>)}</select></label>
+    <label>Section<select aria-label="Section" value={selected.id} onChange={(event) => setSectionId(event.target.value)}>{sections.sort((a, b) => a.order - b.order).map((section) => <option value={section.id} key={section.id}>{section.type} · {section.variant ?? 'default'}</option>)}</select></label>
     <label className="checkbox-label"><input type="checkbox" checked={selected.visible} onChange={(event) => updateSection((section) => ({ ...section, visible: event.target.checked }))} />Section visible</label>
     <label>Section background<div className="color-field"><input type="color" value={selected.style.background} onChange={(event) => updateStyle({ background: event.target.value })} /><input value={selected.style.background} onChange={(event) => updateStyle({ background: event.target.value })} /></div></label>
     <div className="control-grid"><label>Section height<input type="number" value={selected.layout.minHeight} onChange={(event) => updateLayout({ minHeight: Number(event.target.value) })} /></label><label>Gap<input type="number" value={selected.layout.gap} onChange={(event) => updateLayout({ gap: Number(event.target.value) })} /></label><label>Top padding<input type="number" value={selected.layout.padding.top} onChange={(event) => updateLayout({ padding: { ...selected.layout.padding, top: Number(event.target.value) } })} /></label><label>Bottom padding<input type="number" value={selected.layout.padding.bottom} onChange={(event) => updateLayout({ padding: { ...selected.layout.padding, bottom: Number(event.target.value) } })} /></label><label>Radius<input type="number" value={selected.style.radius ?? 0} onChange={(event) => updateStyle({ radius: Number(event.target.value) })} /></label></div>

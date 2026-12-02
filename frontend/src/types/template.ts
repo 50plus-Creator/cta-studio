@@ -1,5 +1,8 @@
 export type ProjectStatus = 'draft' | 'concept' | 'archived'
 export type Locale = 'ko' | 'en' | 'ja'
+export type AdvertisingType = 'mobile' | 'digital-signage' | 'kiosk' | 'web' | 'sns'
+export type CanvasRatio = '9:16' | '16:9' | '1:1' | '4:5'
+export type AdvertisingSettings = { type: AdvertisingType; ratio: CanvasRatio }
 export type ProjectType = 'real-estate' | 'education' | 'youtube' | 'social-media' | 'business-promotion' | 'generic'
 export type ActionType = 'link' | 'phone' | 'email' | 'message' | 'kakao' | 'purchase' | 'booking' | 'website' | 'sms' | 'share' | 'custom'
 export type ActionStyle = 'primary' | 'secondary' | 'tertiary'
@@ -70,6 +73,7 @@ export type CTAAction = {
 export type CTAProject = {
   id: string
   locale: Locale
+  advertising?: AdvertisingSettings
   project: { name: string; projectType: ProjectType; status: ProjectStatus; lastModified: string }
   brand: { name: string; wordmark?: string; displayNames: LocalizedText; taglines: LocalizedText; logoAssetId?: string; colors: BrandColors; typography: Typography }
   template: { id: string; version: number }

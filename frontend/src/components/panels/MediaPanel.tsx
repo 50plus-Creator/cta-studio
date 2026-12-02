@@ -2,11 +2,13 @@ import { useEffect, useRef, useState } from 'react'
 import type { CTAProject, MediaAsset, MediaType } from '../../types/template'
 import { uploadVideo } from '../../services/mediaApi'
 import { normalizeEmbedUrl } from '../../utils/media'
+import { isDigitalSignage } from '../../utils/advertising'
 
 type Props = { data: CTAProject; onChange: (project: CTAProject) => void }
 
 const MediaPanel = ({ data, onChange }: Props) => {
   const media = data.assets.media
+  const signage = isDigitalSignage(data)
   const type = media?.type ?? 'image'
   const [status, setStatus] = useState('')
   const [error, setError] = useState('')
@@ -104,8 +106,8 @@ const MediaPanel = ({ data, onChange }: Props) => {
       setError(value && !normalized ? 'Use a valid HTTPS YouTube URL or Vimeo player URL.' : '')
       updateMedia({ ...media, type: 'embed', src: normalized ?? '' })
     }} /></label>}
-    {type !== 'image' && <>{(['autoplay', 'loop', 'muted'] as const).map((flag) => <label className="checkbox-label" key={flag}><input type="checkbox" checked={media?.[flag] !== false} onChange={(event) => updateMedia({ ...media!, [flag]: event.target.checked })} />{flag}</label>)}<small>Autoplay may require muted audio. Use player controls if playback is blocked.</small></>}
-    {type !== 'image' && <>
+    {type !== 'image' && <>{(['autoplay', 'loop', 'muted'] as const).filter((flag) => !signage || flag === 'muted').map((flag) => <label className="checkbox-label" key={flag}><input type="checkbox" checked={media?.[flag] !== false} onChange={(event) => updateMedia({ ...media!, [flag]: event.target.checked })} />{flag}</label>)}<small>{signage ? 'Autoplay may require muted audio.' : 'Autoplay may require muted audio. Use player controls if playback is blocked.'}</small></>}
+    {type !== 'image' && !signage && <>
       <label>CTA Display<select value={type === 'embed' && media?.ctaDisplay !== 'hidden' ? 'always' : media?.ctaDisplay ?? 'last-seconds'} onChange={(event) => updateMedia({ ...media!, ctaDisplay: event.target.value as MediaAsset['ctaDisplay'] })}>
         {type === 'video' && <option value="last-seconds">Last {media?.ctaLastSeconds ?? 3} seconds</option>}
         <option value="always">Always</option><option value="hidden">Hidden</option>

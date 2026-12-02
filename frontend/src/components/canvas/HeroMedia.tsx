@@ -5,31 +5,67 @@ import { embedPlaybackUrl, isMotionMedia } from '../../utils/media'
 import SemanticIcon from './SemanticIcon'
 import { actionHref } from '../../utils/actionLinks'
 import { bindVideoSound } from '../../utils/videoSound'
+import { isDigitalSignage } from '../../utils/advertising'
 
 const Video = ({ project, overlay, hiddenOverlay }: { project: CTAProject; overlay: ReactNode; hiddenOverlay: ReactNode }) => {
   const media = project.assets.media!
+  const signage = isDigitalSignage(project)
+  const autoplay = signage || media.autoplay !== false
   const ref = useRef<HTMLVideoElement>(null)
   const speaker = useRef<HTMLButtonElement>(null)
   const [playback, setPlayback] = useState({ currentTime: 0, duration: 0 })
   const [failure, setFailure] = useState('')
   const [blocked, setBlocked] = useState('')
+  const hasSpeaker = !signage && media.volume !== undefined
+
   useEffect(() => {
     const video = ref.current!
-    if (speaker.current) return bindVideoSound(video, speaker.current)
-    video.src = media.src
-    video.load()
-    return () => { video.pause(); video.removeAttribute('src'); video.load() }
-  }, [media.src])
+    return () => {
+      queueMicrotask(() => {
+        // StrictMode replays effects while the same video remains mounted.
+        if (video.isConnected) return
+        video.pause()
+        video.removeAttribute('src')
+        video.load()
+      })
+    }
+  }, [])
+  useEffect(() => {
+    const video = ref.current!
+    if (hasSpeaker && speaker.current) return bindVideoSound(video, speaker.current, false)
+  }, [hasSpeaker])
+  useEffect(() => {
+    ref.current!.volume = Math.min(1, Math.max(0, media.volume ?? 1))
+  }, [media.volume])
+  useEffect(() => {
+    ref.current!.muted = media.muted !== false
+  }, [media.muted, hasSpeaker])
   useEffect(() => {
     const video = ref.current!
     let active = true
-    if (media.autoplay !== false) {
-      void video.play().then(() => { if (active) setBlocked('') }).catch((error: unknown) => {
-        if (active) setBlocked(`Playback did not start automatically. Use Play. ${error instanceof Error ? error.name : ''}`)
-      })
-    }
+    queueMicrotask(async () => {
+      if (!active || !video.autoplay) return
+      try {
+        await video.play()
+        if (active) setBlocked('')
+      } catch (error) {
+        if (!active) return
+        let playError = error
+        if (!video.muted && error instanceof DOMException && error.name === 'NotAllowedError') {
+          video.muted = true
+          try {
+            await video.play()
+            if (active) setBlocked('')
+            return
+          } catch (retryError) {
+            playError = retryError
+          }
+        }
+        if (active) setBlocked(`Playback did not start automatically. Use Play. ${playError instanceof Error ? playError.name : ''}`)
+      }
+    })
     return () => { active = false }
-  }, [media.autoplay, media.muted, media.volume])
+  }, [autoplay])
   const sync = (event: SyntheticEvent<HTMLVideoElement>) => {
     const video = event.currentTarget
     setPlayback({ currentTime: video.currentTime, duration: video.duration })
@@ -43,12 +79,12 @@ const Video = ({ project, overlay, hiddenOverlay }: { project: CTAProject; overl
   const seconds = Number.isFinite(media.ctaLastSeconds) ? Math.max(1, Math.min(60, media.ctaLastSeconds!)) : 3
   const visible = mode === 'always' || (mode === 'last-seconds' && Number.isFinite(playback.duration) && playback.duration > 0 && playback.currentTime >= Math.max(0, playback.duration - seconds))
   return <>
-    <video ref={ref} src={media.src} autoPlay={media.autoplay !== false} loop={media.loop !== false} muted={media.volume !== undefined || media.muted !== false} data-volume={media.volume} data-prefer-muted={media.muted !== false} data-cta-mode={mode} data-cta-seconds={seconds} playsInline controls
+    <video ref={ref} src={media.src} autoPlay={autoplay} loop={signage || media.loop !== false} muted={media.volume !== undefined || media.muted !== false} data-volume={media.volume} data-prefer-muted={media.muted !== false} data-cta-mode={mode} data-cta-seconds={seconds} playsInline controls={!signage}
       onTimeUpdate={sync} onDurationChange={sync} onLoadedMetadata={sync} onCanPlay={sync} onPlay={sync} onPlaying={sync} onPause={sync} onSeeking={sync} onSeeked={sync} onEnded={sync} onEmptied={sync} onError={sync} onStalled={sync} onWaiting={sync} />
-    {media.volume !== undefined && <button ref={speaker} className="canvas-video-sound" type="button" aria-label="Enable video sound" aria-pressed="false"><SemanticIcon icon={{ name: 'speaker' }} /></button>}
+    {hasSpeaker && <button ref={speaker} className="canvas-video-sound" type="button" aria-label="Enable video sound" aria-pressed="false"><SemanticIcon icon={{ name: 'speaker' }} /></button>}
     {visible && !failure ? overlay : mode !== 'hidden' && hiddenOverlay}
     {failure && <div className="media-playback-error" role="alert">Video playback failed.<details><summary>Playback diagnostics</summary><code style={{ overflowWrap: 'anywhere' }}>{failure}</code></details></div>}
-    {!failure && blocked && <div className="media-playback-error" role="status">{blocked}</div>}
+    {!failure && !signage && blocked && <div className="media-playback-error" role="status">{blocked}</div>}
   </>
 }
 
@@ -60,7 +96,8 @@ const HeroMedia = ({ project, template }: { project: CTAProject; template: CTATe
     return src ? <img className="canvas-hero-image" src={src} alt={media?.alt ?? template.preview.heroAlt[locale]} /> : <div className="canvas-hero-placeholder"><span>{template.preview.labels[locale].heroLabel}</span><strong>{project.brand.displayNames[locale]}</strong></div>
   }
   const embedSrc = media?.type === 'embed' ? embedPlaybackUrl(media) : null
-  const action = project.actions.find((item) => item.style === 'primary' && !item.hidden) ?? project.actions.find((item) => !item.hidden)
+  const action = isDigitalSignage(project) ? undefined
+    : project.actions.find((item) => item.style === 'primary' && !item.hidden) ?? project.actions.find((item) => !item.hidden)
   const href = action && actionHref(action)
   const Overlay = href ? 'a' : 'div'
   const opensNewTab = href?.startsWith('http')

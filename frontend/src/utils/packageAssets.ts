@@ -13,7 +13,13 @@ const cssUrls = /url\(\s*(?:"([^"]+)"|'([^']+)'|([^\s)]+))\s*\)/gi
 export class PackageAssets {
   readonly files: Zippable = {}
   private readonly sources = new Map<string, Promise<string>>()
+  private readonly mediaTypes = new Map<string, string>()
+  private readonly inline: boolean
   private fileNumber = 0
+
+  constructor(inline = false) {
+    this.inline = inline
+  }
 
   addText(path: string, text: string) {
     this.files[path] = strToU8(text)
@@ -48,32 +54,54 @@ export class PackageAssets {
     }
     const path = `assets/${role}-${number}.${extension}`
     this.files[path] = [new Uint8Array(await response.arrayBuffer()), { level: 0 }]
+    if (this.inline) {
+      this.mediaTypes.set(path, type && type !== 'application/octet-stream'
+        ? type
+        : Object.keys(extensions).find((mime) => extensions[mime] === extension) ?? 'application/octet-stream')
+    }
     return path
+  }
+
+  async assetUrl(path: string) {
+    if (!this.inline) return `./${path}`
+    const file = this.files[path] as [Uint8Array<ArrayBuffer>, object]
+    return this.dataUrl(file[0], this.mediaTypes.get(path))
+  }
+
+  private dataUrl(bytes: Uint8Array<ArrayBuffer>, type?: string) {
+    return new Promise<string>((resolve, reject) => {
+      const reader = new FileReader()
+      reader.onload = () => resolve(String(reader.result))
+      reader.onerror = () => reject(reader.error)
+      reader.readAsDataURL(new Blob([bytes], { type }))
+    })
   }
 
   async rewriteCss(css: string) {
     if (/@import\s/i.test(css)) throw new Error('Imported stylesheets must be included directly before export.')
     const replacements = await Promise.all([...css.matchAll(cssUrls)].map(async (match) => {
       const source = match[1] ?? match[2] ?? match[3]
-      return source.startsWith('#') ? match[0] : `url("./${await this.add(source)}")`
+      return source.startsWith('#') ? match[0] : `url("${await this.assetUrl(await this.add(source))}")`
     }))
     let index = 0
     return css.replace(cssUrls, () => replacements[index++])
   }
 
   async rewriteMarkup(snapshot: HTMLElement) {
-    if (snapshot.querySelector('iframe')) throw new Error('Embedded video needs a local MP4 or WebM source for ZIP export.')
+    if (snapshot.querySelector('iframe')) {
+      throw new Error(`Embedded video needs a local MP4 or WebM source for ${this.inline ? 'HTML' : 'ZIP'} export.`)
+    }
     const elements = [...snapshot.querySelectorAll<HTMLElement>('[src], [poster], [style]'), snapshot]
     await Promise.all(elements.map(async (element) => {
       for (const attribute of ['src', 'poster']) {
         const source = element.getAttribute(attribute)
-        if (source) element.setAttribute(attribute, `./${await this.add(source, element.tagName === 'VIDEO' ? 'cta-video' : 'asset')}`)
+        if (source) element.setAttribute(attribute, await this.assetUrl(await this.add(source, element.tagName === 'VIDEO' ? 'cta-video' : 'asset')))
       }
       const style = element.getAttribute('style')
       if (style) element.setAttribute('style', await this.rewriteCss(style))
     }))
     const qr = snapshot.querySelector('svg.qr-image')
-    if (qr) {
+    if (qr && !this.inline) {
       const path = 'assets/qr-code.svg'
       this.addText(path, new XMLSerializer().serializeToString(qr))
       const image = document.createElement('img')
@@ -84,7 +112,8 @@ export class PackageAssets {
     }
     snapshot.querySelectorAll('[data-target]').forEach((element) => element.removeAttribute('data-target'))
     for (const link of snapshot.querySelectorAll<HTMLAnchorElement>('a[href]')) {
-      if (['localhost', '127.0.0.1', '[::1]'].includes(link.hostname)) {
+      const hostname = this.inline ? link.hostname.replace(/\.$/, '') : link.hostname
+      if (['localhost', '127.0.0.1', '[::1]'].includes(hostname) || (this.inline && hostname.startsWith('127.'))) {
         throw new Error('Replace local CTA destinations with public addresses before exporting.')
       }
     }
@@ -96,12 +125,7 @@ export class PackageAssets {
       if (font.source === 'system' || !font.url) continue
       const path = await this.add(font.url, 'font')
       const fontFile = this.files[path] as [Uint8Array<ArrayBuffer>, object]
-      const data = await new Promise<string>((resolve, reject) => {
-        const reader = new FileReader()
-        reader.onload = () => resolve(String(reader.result))
-        reader.onerror = () => reject(reader.error)
-        reader.readAsDataURL(new Blob([fontFile[0]]))
-      })
+      const data = await this.dataUrl(fontFile[0])
       const face = (source: string) => fontFaceCss(font.family, source)
       hosted.push(face(`./${path}`))
       local.push(face(data))

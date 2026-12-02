@@ -1,11 +1,83 @@
-import { expect, test } from '@playwright/test'
+import { chromium, expect, test } from '@playwright/test'
 import { pathToFileURL } from 'node:url'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { unzipSync, strFromU8 } from 'fflate'
 import jsQR from 'jsqr'
+import { installTestSavePicker } from './savePicker'
+
+test('save a named copy, reopen it after a Chrome restart, and export under its saved name', async ({ baseURL }, testInfo) => {
+  const profile = testInfo.outputPath('chrome-profile')
+  const launch = () => chromium.launchPersistentContext(profile, { baseURL, channel: 'chrome' })
+  const originalId = 'christmas-jewelry'
+  const originalKey = 'cta-studio:project:' + originalId
+  const first = await launch()
+  let copyId: string
+  let original: string | null
+  try {
+    const page = first.pages()[0]
+    await page.goto('/?project=' + originalId)
+    const picker = page.getByLabel('CTA project')
+    const name = page.getByRole('textbox', { name: 'Project Name' })
+    const save = page.getByRole('button', { name: 'Save Project', exact: true })
+    const saveAs = page.getByRole('button', { name: 'Save As', exact: true })
+    await expect(name).toHaveValue('Christmas Jewelry CTA')
+    original = await page.evaluate((key) => localStorage.getItem(key), originalKey)
+    expect(original).toBeTruthy()
+
+    await name.fill('  christmas jewelry cta  ')
+    await saveAs.click()
+    await expect(page.getByRole('alert')).toContainText('Enter a different name')
+    await expect(picker).toHaveValue(originalId)
+    await name.fill('December Campaign Copy')
+    await saveAs.click()
+    await expect(picker.locator('option:checked')).toHaveText('December Campaign Copy')
+    copyId = await picker.inputValue()
+    expect(copyId).toMatch(/^[\da-f-]{36}$/)
+    expect(copyId).not.toBe(originalId)
+    await expect(page.locator('.section-hero video')).toHaveAttribute('src', '/videos/reboa.mp4')
+    await expect(page.locator('.visual-action-card[data-action-type="purchase"]')).toHaveAttribute('href', 'https://shopping.naver.com/')
+
+    await name.fill('Demo Real Estate')
+    await save.click()
+    await expect(page.getByRole('alert')).toContainText('Enter a different name')
+    await name.fill('December / Final Campaign')
+    await page.getByLabel('Headline', { exact: true }).fill('Copy headline')
+    await save.click()
+    await expect(picker.locator('option:checked')).toHaveText('December / Final Campaign')
+    await expect(picker).toHaveValue(copyId)
+    expect(await page.evaluate((key) => localStorage.getItem(key), originalKey)).toBe(original)
+  } finally {
+    await first.close()
+  }
+
+  const reopened = await launch()
+  await installTestSavePicker(reopened)
+  try {
+    const page = reopened.pages()[0]
+    await page.goto('/?project=' + originalId)
+    const picker = page.getByLabel('CTA project')
+    await expect(picker).toHaveValue(originalId)
+    await expect(page.getByRole('textbox', { name: 'Project Name' })).toHaveValue('Christmas Jewelry CTA')
+    expect(await page.evaluate((key) => localStorage.getItem(key), originalKey)).toBe(original)
+    await picker.selectOption(copyId)
+    await expect(page.getByLabel('Headline', { exact: true })).toHaveValue('Copy headline')
+    await expect(page.getByRole('textbox', { name: 'Project Name' })).toHaveValue('December / Final Campaign')
+    const downloaded = page.waitForEvent('download')
+    await page.getByRole('button', { name: 'Export HTML ZIP', exact: true }).click()
+    const zip = await downloaded
+    expect(zip.suggestedFilename()).toBe('December - Final Campaign.zip')
+    const files = unzipSync(await readFile(await zip.path()))
+    expect(strFromU8(files['index.html'])).toContain('<title>December / Final Campaign</title>')
+    expect(strFromU8(files['index.html'])).toContain('Copy headline')
+    expect(Object.keys(files)).toContain('player.js')
+  } finally {
+    await reopened.close()
+  }
+})
 
 test('Christmas Jewelry plays and saves independently of Demo Real Estate', async ({ page, context }, testInfo) => {
+  await installTestSavePicker(context)
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
   page.on('console', (message) => { if (message.type() === 'error') errors.push(message.text()) })
@@ -90,7 +162,7 @@ test('Christmas Jewelry plays and saves independently of Demo Real Estate', asyn
   const incoming = page.waitForEvent('download')
   await page.getByRole('button', { name: 'Export HTML ZIP' }).click()
   const exported = await incoming
-  expect(exported.suggestedFilename()).toBe('christmas-jewelry.zip')
+  expect(exported.suggestedFilename()).toBe('Christmas Jewelry CTA.zip')
   const zipPath = testInfo.outputPath('christmas-jewelry-fixtures.zip')
   await exported.saveAs(zipPath)
   const files = unzipSync(await readFile(zipPath))
@@ -119,10 +191,20 @@ test('Christmas Jewelry plays and saves independently of Demo Real Estate', asyn
   const exportedVideo = exportPage.locator('#cta-export-canvas video')
   const intro = exportPage.locator('#main-ad video')
   await expect(exportPage.locator('#cta-export-canvas')).toBeHidden()
+  expect(await exportedVideo.getAttribute('src')).toBeNull()
   await expect.poll(() => intro.evaluate((element: HTMLVideoElement) => element.currentTime)).toBeGreaterThan(0)
+  await intro.evaluate((element) => {
+    element.parentElement!.querySelector('button')!.addEventListener('click', () => {
+      void element.requestFullscreen()
+    }, { once: true })
+  })
+  await exportPage.locator('#main-ad button').click()
+  await expect.poll(() => intro.evaluate((element) => document.fullscreenElement === element)).toBe(true)
   await intro.evaluate((element: HTMLVideoElement) => { element.currentTime = element.duration - 0.2 })
   await expect(exportPage.locator('#main-ad')).toBeHidden()
   await expect(exportPage.locator('#cta-export-canvas')).toBeVisible()
+  await expect.poll(() => exportPage.evaluate(() => document.fullscreenElement === null)).toBe(true)
+  expect(await intro.getAttribute('src')).toBeNull()
   await expect(exportedVideo).toHaveAttribute('src', './' + ctaFile)
   await expect.poll(() => exportedVideo.evaluate((element: HTMLVideoElement) => element.currentTime)).toBeGreaterThan(0)
   expect(await exportedVideo.evaluate((element: HTMLVideoElement) => element.loop && element.volume === 0.15)).toBe(true)
@@ -151,6 +233,34 @@ test('Christmas Jewelry plays and saves independently of Demo Real Estate', asyn
     await popup.close()
   }
   await exportPage.close()
+
+  const standaloneIncoming = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Export HTML', exact: true }).click()
+  const standalone = await standaloneIncoming
+  expect(standalone.suggestedFilename()).toBe('Christmas Jewelry CTA.html')
+  const standalonePath = testInfo.outputPath(standalone.suggestedFilename())
+  await standalone.saveAs(standalonePath)
+  const standalonePage = await context.newPage()
+  standalonePage.on('pageerror', (error) => errors.push(error.message))
+  standalonePage.on('request', (request) => {
+    if (request.url().startsWith('http')) errors.push(request.url())
+  })
+  await standalonePage.goto(pathToFileURL(standalonePath).href)
+  const standaloneIntro = standalonePage.locator('#main-ad video')
+  const standaloneCanvas = standalonePage.locator('#cta-export-canvas')
+  await expect(standaloneCanvas).toBeHidden()
+  await expect.poll(() => standaloneIntro.evaluate((element: HTMLVideoElement) => element.currentTime)).toBeGreaterThan(0)
+  expect(await standaloneIntro.evaluate((element: HTMLVideoElement) => element.src.startsWith('data:video/mp4;base64,'))).toBe(true)
+  await standaloneIntro.evaluate((element: HTMLVideoElement) => { element.currentTime = element.duration - 0.2 })
+  await expect(standaloneCanvas).toBeVisible()
+  await expect(standaloneCanvas.locator('.visual-qr svg')).toBeVisible()
+  await expect(standaloneCanvas.locator('a[href^="tel:"]')).toHaveAttribute('href', 'tel:01000000000')
+  await expect(standaloneCanvas.locator('[data-action-type="purchase"]')).toHaveAttribute('href', shoppingUrl)
+  await expect.poll(() => standaloneCanvas.locator('video').evaluate((element: HTMLVideoElement) =>
+    element.currentTime > 0 && element.loop && element.volume === 0.15 && element.src.startsWith('data:video/mp4;base64,'),
+  )).toBe(true)
+  await expect.poll(() => standalonePage.evaluate(async () => (await document.fonts.load('18px PackageFont')).length)).toBeGreaterThan(0)
+  await standalonePage.close()
 
   await page.getByLabel('Video path or URL', { exact: true }).fill('/videos/reboa.mp4?demo=1')
   await page.getByLabel('Purchase URL').fill('https://example.com/jewelry')

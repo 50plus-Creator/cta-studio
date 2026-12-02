@@ -4,19 +4,24 @@ import SemanticIcon from './SemanticIcon'
 import HeroMedia from './HeroMedia'
 import { actionHref, webHref } from '../../utils/actionLinks'
 import ContactQr from './ContactQr'
+import { advertisingSettings, canvasDimensions, isDigitalSignage, signagePhone } from '../../utils/advertising'
 
 type Props = { project: CTAProject; template: CTATemplateDefinition; section: VisualSection }
 const contactIcons = { website: 'link', email: 'mail', phone: 'phone' } as const
-const roleStyle = (section: VisualSection, role: TextStyleRole): CSSProperties => {
+const textRoleStyle = (section: VisualSection, role: TextStyleRole, scale: number): CSSProperties => {
   const value = section.style.textStyles[role]
   if (!value) return {}
-  return { fontFamily: value.fontRole === 'headingFont' ? 'var(--canvas-heading-font)' : 'var(--canvas-body-font)', fontSize: value.fontSize, fontWeight: value.fontWeight, lineHeight: value.lineHeight, color: value.color, letterSpacing: value.letterSpacing, textAlign: value.textAlign }
+  return { fontFamily: value.fontRole === 'headingFont' ? 'var(--canvas-heading-font)' : 'var(--canvas-body-font)', fontSize: value.fontSize * scale, fontWeight: value.fontWeight, lineHeight: value.lineHeight, color: value.color, letterSpacing: value.letterSpacing, textAlign: value.textAlign }
 }
 
 const SectionRenderer = ({ project, template, section }: Props) => {
   const locale = project.locale, content = project.content[locale], labels = project.labels[locale]
+  const advertising = advertisingSettings(project)
+  const adaptive = advertising.type !== 'mobile'
+  const scale = adaptive ? canvasDimensions[advertising.ratio].height / 1920 : 1
+  const roleStyle = (section: VisualSection, role: TextStyleRole) => textRoleStyle(section, role, scale)
   const sectionCopy = section.contentKey ? project.sectionContent[locale][section.contentKey] : undefined
-  const rawStyle: CSSProperties = { height: section.layout.minHeight, minHeight: section.layout.minHeight, flex: '0 0 auto', padding: `${section.layout.padding.top}px ${section.layout.padding.right}px ${section.layout.padding.bottom}px ${section.layout.padding.left}px`, gap: section.layout.gap, background: section.style.background, borderColor: section.style.borderColor, borderWidth: section.style.borderWidth, borderStyle: section.style.borderWidth ? 'solid' : 'none', borderRadius: section.style.radius }
+  const rawStyle: CSSProperties = { height: adaptive ? undefined : section.layout.minHeight, minHeight: adaptive ? 0 : section.layout.minHeight, flex: '0 0 auto', padding: `${section.layout.padding.top * scale}px ${section.layout.padding.right * scale}px ${section.layout.padding.bottom * scale}px ${section.layout.padding.left * scale}px`, gap: section.layout.gap * scale, background: section.style.background, borderColor: section.style.borderColor, borderWidth: section.style.borderWidth, borderStyle: section.style.borderWidth ? 'solid' : 'none', borderRadius: section.style.radius }
   let body: ReactNode
 
   switch (section.type) {
@@ -45,13 +50,18 @@ const SectionRenderer = ({ project, template, section }: Props) => {
       })}</div>
       break
     case 'contact': {
-      const fields = template.editor.contactFields.filter((field) => field !== 'qrDestination').flatMap((field) => { const raw = project.contact[field], value = field === 'location' && typeof raw === 'object' ? raw[locale] : typeof raw === 'string' ? raw : undefined; return value ? [{ field, label: labels.contact[field], value }] : [] })
+      const signage = isDigitalSignage(project)
+      const phone = signage ? signagePhone(project) : undefined
+      const fields = signage
+        ? phone ? [{ field: 'phone' as const, label: labels.contact.phone ?? { ko: '전화', en: 'Phone', ja: '電話' }[locale], value: phone }] : []
+        : template.editor.contactFields.filter((field) => field !== 'qrDestination').flatMap((field) => { const raw = project.contact[field], value = field === 'location' && typeof raw === 'object' ? raw[locale] : typeof raw === 'string' ? raw : undefined; return value ? [{ field, label: labels.contact[field], value }] : [] })
       const title = project.contact.title?.[locale]?.trim(), description = project.contact.description?.[locale]?.trim()
       const qrHref = webHref(project.contact.qrDestination)
       const qrImage = project.contact.qrImage?.src
       if (!fields.length && !title && !description && !qrHref && !qrImage) return null
-      const qrContent = qrImage ? <img className="qr-image" width={section.style.qrSize} height={section.style.qrSize} src={qrImage} alt={labels.qrLabel} />
-        : qrHref ? <ContactQr href={qrHref} size={section.style.qrSize} />
+      const qrSize = section.style.qrSize === undefined ? undefined : Math.round(section.style.qrSize * scale)
+      const qrContent = qrImage ? <img className="qr-image" width={qrSize} height={qrSize} src={qrImage} alt={labels.qrLabel} />
+        : qrHref ? <ContactQr href={qrHref} size={qrSize} />
         : fields.length > 0 && project.contact.qrDestination && <div className="qr-pattern" aria-label="QR placeholder" />
       body = <div className="visual-contact-panel" style={{ background: section.style.cardBackground, gridTemplateColumns: qrContent ? undefined : '1fr' }}>
         <div className="visual-contact-details">
@@ -60,7 +70,7 @@ const SectionRenderer = ({ project, template, section }: Props) => {
           {fields.map((item) => <div className="visual-contact-item" key={item.field}>{item.field in contactIcons && <i style={{ color: section.style.iconColor }}><SemanticIcon icon={{ name: contactIcons[item.field as keyof typeof contactIcons] }} /></i>}<div><span style={roleStyle(section, 'caption')}>{item.label}</span><strong style={roleStyle(section, 'body')}>{item.value}</strong></div></div>)}
         </div>
         {qrContent && <div className="visual-qr">
-          {qrHref ? <a href={qrHref} target="_blank" rel="noopener noreferrer" aria-label={labels.qrLabel}>{qrContent}</a> : qrContent}
+          {qrHref && !signage ? <a href={qrHref} target="_blank" rel="noopener noreferrer" aria-label={labels.qrLabel}>{qrContent}</a> : qrContent}
           <strong style={roleStyle(section, 'body')}>{labels.qrLabel}</strong>
         </div>}
       </div>

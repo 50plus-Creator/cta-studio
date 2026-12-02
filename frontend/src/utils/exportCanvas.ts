@@ -1,6 +1,7 @@
 import { isMotionMedia } from './media'
 import { toPng } from 'html-to-image'
 import type { CTAProject } from '../types/template'
+import { advertisingSettings, canvasDimensions } from './advertising'
 
 const safeFileName = (value: string) => {
   const normalized = value
@@ -22,8 +23,8 @@ export const exportCanvasToPng = async (element: HTMLElement, project: CTAProjec
   try {
     await nextAnimationFrame()
     await nextAnimationFrame()
-    const width = project.outputSettings.width
-    const height = project.outputSettings.height
+    const advertising = advertisingSettings(project)
+    const { width, height } = advertising.type === 'mobile' ? project.outputSettings : canvasDimensions[advertising.ratio]
     const dataUrl = await toPng(element, {
       width,
       height,

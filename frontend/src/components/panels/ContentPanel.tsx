@@ -2,6 +2,7 @@ import type { ActionType, CTAProject, CTATemplateDefinition, MetadataValue, Sema
 import AIGeneratePanel from '../ai/AIGeneratePanel'
 import MediaPanel from './MediaPanel'
 import { actionHref, actionTypes } from '../../utils/actionLinks'
+import { isDigitalSignage, signagePhone } from '../../utils/advertising'
 
 type Props = { data: CTAProject; template: CTATemplateDefinition; onChange: (data: CTAProject) => void }
 
@@ -9,6 +10,7 @@ const ContentPanel = ({ data, template, onChange }: Props) => {
   const locale = data.locale
   const content = data.content[locale]
   const localeLabels = data.labels[locale]
+  const signage = isDigitalSignage(data)
   const update = <K extends keyof CTAProject>(key: K, value: CTAProject[K]) => onChange({ ...data, [key]: value })
   const updateContent = (patch: Partial<typeof content>) => update('content', { ...data.content, [locale]: { ...content, ...patch } })
   const updateMetadata = (key: string, value: MetadataValue) => update('metadata', { ...data.metadata, [key]: value })
@@ -37,7 +39,7 @@ const ContentPanel = ({ data, template, onChange }: Props) => {
         const updateCopy = (patch: Partial<typeof copy>) => update('sectionContent', { ...data.sectionContent, [locale]: { ...data.sectionContent[locale], [key]: { ...copy, ...patch } } })
         return <section className="template-copy-section" key={section.id}><strong>{section.type} · {section.variant}</strong><label>Eyebrow<input value={copy.eyebrow ?? ''} onChange={(event) => updateCopy({ eyebrow: event.target.value })} /></label><label>Title<input value={copy.title ?? ''} onChange={(event) => updateCopy({ title: event.target.value })} /></label>{copy.items?.map((item, index) => <div className="action-fields" key={`${item.title}-${index}`}><label>Item {index + 1}<input value={item.title} onChange={(event) => updateCopy({ items: copy.items?.map((current, itemIndex) => itemIndex === index ? { ...current, title: event.target.value } : current) })} /></label><label>Description<input value={item.text ?? ''} onChange={(event) => updateCopy({ items: copy.items?.map((current, itemIndex) => itemIndex === index ? { ...current, text: event.target.value } : current) })} /></label></div>)}</section>
       })}
-      <section>
+      {!signage && <section>
         <strong>CTA actions</strong>
         {data.actions.map((action, index) => {
           const actionContent = action.content[locale]
@@ -60,10 +62,11 @@ const ContentPanel = ({ data, template, onChange }: Props) => {
             {invalidDestination && <small id={`destination-${action.id}-error`}>Enter a valid destination to enable this CTA. Sample destinations are disabled.</small>}
           </>}<label>Semantic icon<select value={action.icon?.name ?? 'link'} onChange={(event) => updateActionVisual({ icon: { ...action.icon, name: event.target.value as SemanticIconName } })}><option value="phone">Phone</option><option value="chat">Chat</option><option value="calendar">Calendar</option><option value="shopping-bag">Shopping bag</option><option value="monitor">Monitor</option><option value="support">Support</option><option value="mail">Mail</option><option value="link">Link</option></select></label><label>Custom icon reference<input value={action.icon?.src ?? ''} placeholder="Optional asset URL or reference" onChange={(event) => updateActionVisual({ icon: { ...action.icon, src: event.target.value || undefined } })} /></label><label>Visual style<select value={action.style} onChange={(event) => updateActionVisual({ style: event.target.value as typeof action.style })}><option value="primary">Primary</option><option value="secondary">Secondary</option><option value="tertiary">Tertiary</option></select></label></div>
         })}
-      </section>
+      </section>}
       <section>
         <strong>Contact</strong>
-        {template.editor.contactFields.filter((field) => field !== 'qrDestination').map((field) => {
+        {signage && <label>Phone number<input type="tel" value={data.contact.phone ?? ''} placeholder={signagePhone(data)} onChange={(event) => update('contact', { ...data.contact, phone: event.target.value })} /></label>}
+        {!signage && template.editor.contactFields.filter((field) => field !== 'qrDestination').map((field) => {
           const rawValue = data.contact[field]
           const value = field === 'location' && typeof rawValue === 'object' ? rawValue[locale] : String(rawValue ?? '')
           const label = localeLabels.contact[field] ?? field[0].toUpperCase() + field.slice(1)
@@ -72,7 +75,7 @@ const ContentPanel = ({ data, template, onChange }: Props) => {
             : update('contact', { ...data.contact, [field]: nextValue })
           return <label key={field}>{label}<input value={value} onChange={(event) => updateContact(event.target.value)} /></label>
         })}
-        {data.visual.sections.some((section) => section.type === 'contact') && <>
+        {(signage || data.visual.sections.some((section) => section.type === 'contact')) && <>
           <label>Information title<input value={data.contact.title?.[locale] ?? ''} onChange={(event) => update('contact', { ...data.contact, title: { ko: '', en: '', ja: '', ...data.contact.title, [locale]: event.target.value } })} /></label>
           <label>Information text<textarea value={data.contact.description?.[locale] ?? ''} onChange={(event) => update('contact', { ...data.contact, description: { ko: '', en: '', ja: '', ...data.contact.description, [locale]: event.target.value } })} /></label>
           <label>QR destination<input type="url" value={data.contact.qrDestination ?? ''} onChange={(event) => update('contact', { ...data.contact, qrDestination: event.target.value, qrImage: undefined })} /></label>

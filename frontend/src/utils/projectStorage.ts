@@ -48,6 +48,19 @@ export const loadProjectLocal = (projectId: string): CTAProject | null => {
   }
 }
 
+export const loadSavedProjectsLocal = (): CTAProject[] => {
+  const storage = getLocalStorage()
+  if (!storage) return []
+
+  try {
+    return Object.keys(storage).filter((key) => key.startsWith(PROJECT_STORAGE_PREFIX))
+      .map((key) => loadProjectLocal(key.slice(PROJECT_STORAGE_PREFIX.length)))
+      .filter((project): project is CTAProject => typeof project?.project?.name === 'string')
+  } catch {
+    return []
+  }
+}
+
 const mergeLocalizedRecords = <T>(defaults: Record<string, T>, saved: Record<string, T> | undefined) =>
   Object.fromEntries(Object.entries(defaults).map(([locale, defaultValue]) => [
     locale,
@@ -96,11 +109,13 @@ export const mergeProjectWithDefaults = (defaults: CTAProject, saved: CTAProject
   }
 }
 
-export const loadProjectsLocal = (defaultProjects: CTAProject[]): CTAProject[] =>
-  defaultProjects.map((project) => {
-    const savedProject = loadProjectLocal(project.id)
+export const loadProjectsLocal = (defaultProjects: CTAProject[]): CTAProject[] => {
+  const savedProjects = new Map(loadSavedProjectsLocal().map((project) => [project.id, project]))
+  const projects = defaultProjects.map((project) => {
+    const savedProject = savedProjects.get(project.id)
     if (!savedProject) return project
 
+    savedProjects.delete(project.id)
     const mergedProject = mergeProjectWithDefaults(project, savedProject)
     const defaultRevision = Number(project.metadata.dataRevision ?? 0)
     const savedRevision = Number(savedProject.metadata?.dataRevision ?? 0)
@@ -108,3 +123,5 @@ export const loadProjectsLocal = (defaultProjects: CTAProject[]): CTAProject[] =
 
     return mergedProject
   })
+  return [...projects, ...savedProjects.values()]
+}
