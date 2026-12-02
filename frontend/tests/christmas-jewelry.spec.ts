@@ -1,3 +1,4 @@
+import { openPanel } from './editorPanels'
 import { chromium, expect, test } from '@playwright/test'
 import { pathToFileURL } from 'node:url'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
@@ -8,7 +9,11 @@ import { installTestSavePicker } from './savePicker'
 
 test('save a named copy, reopen it after a Chrome restart, and export under its saved name', async ({ baseURL }, testInfo) => {
   const profile = testInfo.outputPath('chrome-profile')
-  const launch = () => chromium.launchPersistentContext(profile, { baseURL, channel: 'chrome' })
+  const launch = async () => {
+    const context = await chromium.launchPersistentContext(profile, { baseURL, channel: 'chrome' })
+    await context.addInitScript(() => localStorage.setItem('cta-studio:ui-language', 'en'))
+    return context
+  }
   const originalId = 'christmas-jewelry'
   const originalKey = 'cta-studio:project:' + originalId
   const first = await launch()
@@ -17,15 +22,15 @@ test('save a named copy, reopen it after a Chrome restart, and export under its 
   try {
     const page = first.pages()[0]
     await page.goto('/?project=' + originalId)
-    const picker = page.getByLabel('CTA project')
-    const name = page.getByRole('textbox', { name: 'Project Name' })
+    const picker = page.getByRole('combobox', { name: 'Open project' })
+    const name = page.getByRole('textbox', { name: 'Project Name', exact: true })
     const save = page.getByRole('button', { name: 'Save Project', exact: true })
     const saveAs = page.getByRole('button', { name: 'Save As', exact: true })
     await expect(name).toHaveValue('Christmas Jewelry CTA')
     original = await page.evaluate((key) => localStorage.getItem(key), originalKey)
     expect(original).toBeTruthy()
 
-    await name.fill('  christmas jewelry cta  ')
+    await name.fill('christmas jewelry cta')
     await saveAs.click()
     await expect(page.getByRole('alert')).toContainText('Enter a different name')
     await expect(picker).toHaveValue(originalId)
@@ -42,9 +47,13 @@ test('save a named copy, reopen it after a Chrome restart, and export under its 
     await save.click()
     await expect(page.getByRole('alert')).toContainText('Enter a different name')
     await name.fill('December / Final Campaign')
+    await save.click()
+    await expect(page.getByRole('alert')).toContainText('valid filename')
+    await name.fill('December Final Campaign')
+    await openPanel(page, 'Content')
     await page.getByLabel('Headline', { exact: true }).fill('Copy headline')
     await save.click()
-    await expect(picker.locator('option:checked')).toHaveText('December / Final Campaign')
+    await expect(picker.locator('option:checked')).toHaveText('December Final Campaign')
     await expect(picker).toHaveValue(copyId)
     expect(await page.evaluate((key) => localStorage.getItem(key), originalKey)).toBe(original)
   } finally {
@@ -56,19 +65,21 @@ test('save a named copy, reopen it after a Chrome restart, and export under its 
   try {
     const page = reopened.pages()[0]
     await page.goto('/?project=' + originalId)
-    const picker = page.getByLabel('CTA project')
+    const picker = page.getByRole('combobox', { name: 'Open project' })
     await expect(picker).toHaveValue(originalId)
-    await expect(page.getByRole('textbox', { name: 'Project Name' })).toHaveValue('Christmas Jewelry CTA')
+    await expect(page.getByRole('textbox', { name: 'Project Name', exact: true })).toHaveValue('Christmas Jewelry CTA')
     expect(await page.evaluate((key) => localStorage.getItem(key), originalKey)).toBe(original)
     await picker.selectOption(copyId)
+    await openPanel(page, 'Content')
     await expect(page.getByLabel('Headline', { exact: true })).toHaveValue('Copy headline')
-    await expect(page.getByRole('textbox', { name: 'Project Name' })).toHaveValue('December / Final Campaign')
+    await expect(page.getByRole('textbox', { name: 'Project Name', exact: true })).toHaveValue('December Final Campaign')
     const downloaded = page.waitForEvent('download')
+    await page.getByRole('tab', { name: 'Export' }).click()
     await page.getByRole('button', { name: 'Export HTML ZIP', exact: true }).click()
     const zip = await downloaded
-    expect(zip.suggestedFilename()).toBe('December - Final Campaign.zip')
+    expect(zip.suggestedFilename()).toBe('December Final Campaign.zip')
     const files = unzipSync(await readFile(await zip.path()))
-    expect(strFromU8(files['index.html'])).toContain('<title>December / Final Campaign</title>')
+    expect(strFromU8(files['index.html'])).toContain('<title>December Final Campaign</title>')
     expect(strFromU8(files['index.html'])).toContain('Copy headline')
     expect(Object.keys(files)).toContain('player.js')
   } finally {
@@ -83,7 +94,7 @@ test('Christmas Jewelry plays and saves independently of Demo Real Estate', asyn
   page.on('console', (message) => { if (message.type() === 'error') errors.push(message.text()) })
   page.on('response', (response) => { if (response.status() >= 400) errors.push(response.url()) })
 
-  const picker = page.getByLabel('CTA project')
+  const picker = page.getByRole('combobox', { name: 'Open project' })
   const originalKey = 'cta-studio:project:demo-real-estate'
   const copyKey = 'cta-studio:project:christmas-jewelry'
   await page.goto('/?project=demo-real-estate')
@@ -154,12 +165,19 @@ test('Christmas Jewelry plays and saves independently of Demo Real Estate', asyn
   const fontPath = '../../fonts/NotoSansKR-Regular.ttf'
   const logoPath = 'src/assets/real-estate-hero-v2.png'
   await page.route('**/package-test-font.ttf', (route) => route.fulfill({ path: fontPath, contentType: 'font/ttf' }))
+  await openPanel(page, 'Media')
   await page.getByLabel('Main ad video path or URL').fill('/videos/kamangjigi.mp4')
+  await openPanel(page, 'Assets')
   await page.getByLabel('Logo image reference').fill('/' + logoPath)
+  await page.getByRole('button', { name: 'Edit Canvas' }).click()
+  await page.getByRole('combobox', { name: 'Selected component' }).selectOption({ label: 'headline' })
+  await page.getByRole('tab', { name: 'Edit' }).click()
+  await openPanel(page, 'Project fonts')
   await page.getByLabel('Body font', { exact: true }).fill('PackageFont')
   await page.getByLabel('Body font URL').fill('/package-test-font.ttf')
 
   const incoming = page.waitForEvent('download')
+  await page.getByRole('tab', { name: 'Export' }).click()
   await page.getByRole('button', { name: 'Export HTML ZIP' }).click()
   const exported = await incoming
   expect(exported.suggestedFilename()).toBe('Christmas Jewelry CTA.zip')
@@ -265,6 +283,7 @@ test('Christmas Jewelry plays and saves independently of Demo Real Estate', asyn
   await page.getByLabel('Video path or URL', { exact: true }).fill('/videos/reboa.mp4?demo=1')
   await page.getByLabel('Purchase URL').fill('https://example.com/jewelry')
   await page.getByLabel('Action 3', { exact: true }).fill('선물 구매하기')
+  await openPanel(page, 'Content')
   await page.getByLabel('Headline', { exact: true }).fill('Christmas demonstration')
   await page.getByLabel('Information title').fill('Event details')
   await page.getByLabel('QR destination').fill('https://example.com/event')
@@ -273,14 +292,16 @@ test('Christmas Jewelry plays and saves independently of Demo Real Estate', asyn
   await page.getByLabel('Section', { exact: true }).selectOption('contact')
   await page.getByLabel('Section height').fill('300')
   await expect(page.locator('.section-contact')).toHaveCSS('height', '300px')
-  const background = page.locator('label').filter({ hasText: 'Canvas background' }).locator('input:not([type="color"])')
+  const background = page.getByRole('textbox', { name: 'Canvas background value' })
   await background.fill('#123456')
   await page.getByRole('button', { name: 'Save Project' }).click()
   await expect.poll(() => page.evaluate((key) => localStorage.getItem(key), copyKey)).toContain('demo=1')
   await page.reload()
+  await openPanel(page, 'Media')
   await expect(page.getByLabel('Main ad video path or URL')).toHaveValue('/videos/kamangjigi.mp4')
   await expect(video).toHaveAttribute('src', '/videos/reboa.mp4?demo=1')
   await expect(cards.and(page.getByRole('link', { name: '선물 구매하기' }))).toHaveAttribute('href', 'https://example.com/jewelry')
+  await openPanel(page, 'Content')
   await expect(page.getByLabel('Headline', { exact: true })).toHaveValue('Christmas demonstration')
   await expect(page.getByLabel('Information title')).toHaveValue('Event details')
   await expect(qr).toHaveAttribute('href', 'https://example.com/event')

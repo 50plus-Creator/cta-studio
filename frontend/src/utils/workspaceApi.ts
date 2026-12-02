@@ -35,3 +35,22 @@ export const writeWorkspaceProject = (root: string, project: CTAProject, options
 
 export const writeWorkspaceExport = (root: string, name: string, blob: Blob) =>
   request<WorkspaceFile>('/export?' + new URLSearchParams({ root, name }), { method: 'POST', body: blob })
+
+export type WorkspaceTemplate = { version: 1; design: CTAProject }
+
+export const listWorkspaceTemplates = (root: string) =>
+  request<WorkspaceTemplate[]>('/templates?' + new URLSearchParams({ root }))
+export const saveWorkspaceTemplate = (root: string, template: WorkspaceTemplate, previous?: WorkspaceTemplate) =>
+  request<WorkspaceTemplate>('/templates', post({ root, template, previous }))
+export const listWorkspaceExports = (root: string) =>
+  request<WorkspaceFile[]>('/exports?' + new URLSearchParams({ root }))
+export const openWorkspaceExport = async (root: string, name: string) => {
+  const response = await fetch(endpoint + '/export-file?' + new URLSearchParams({ root, name }))
+  if (!response.ok) throw new Error('Unable to access the Workspace export.')
+  const url = URL.createObjectURL(await response.blob())
+  const link = document.createElement('a')
+  link.href = url
+  link.download = name
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(url), 60_000)
+}

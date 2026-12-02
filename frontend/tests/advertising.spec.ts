@@ -1,3 +1,4 @@
+import { openPanel } from './editorPanels'
 import { expect, test } from '@playwright/test'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
@@ -7,9 +8,11 @@ import { unzipSync } from 'fflate'
 test('advertising presets keep CTA data and render the saved sizes in HTML and ZIP', async ({ page, browser }, testInfo) => {
   await page.goto('/?project=christmas-jewelry')
   const workspace = testInfo.outputPath('workspace')
+  await openPanel(page, 'Settings')
   await page.getByLabel('Workspace folder').fill(workspace)
   await page.getByRole('button', { name: 'Open Workspace', exact: true }).click()
-  await expect(page.getByText(workspace, { exact: true })).toBeVisible()
+  await openPanel(page, 'Settings')
+  await expect(page.getByText(workspace, { exact: true })).toHaveCount(1)
 
   const advertising = page.getByLabel('Advertising Type', { exact: true })
   const ratio = page.getByLabel('Canvas Size', { exact: true })
@@ -58,10 +61,10 @@ test('advertising presets keep CTA data and render the saved sizes in HTML and Z
   await ratio.selectOption('16:9')
 
   const name = 'Signage ratio verification'
-  await page.getByLabel('Project Name').fill(name)
+  await page.getByLabel('Project Name', { exact: true }).fill(name)
   await page.getByRole('button', { name: 'Save As', exact: true }).click()
-  await expect(page.getByLabel('CTA project').locator('option:checked')).toHaveText(name)
-  const id = await page.getByLabel('CTA project').inputValue()
+  await expect(page.getByRole('combobox', { name: 'Open project' }).locator('option:checked')).toHaveText(name)
+  const id = await page.getByRole('combobox', { name: 'Open project' }).inputValue()
   const readProject = async (key: string) => JSON.parse(await readFile(join(workspace, 'Projects', key + '.json'), 'utf8'))
   const copy = await readProject(id)
   const original = await readProject('christmas-jewelry')
@@ -78,6 +81,7 @@ test('advertising presets keep CTA data and render the saved sizes in HTML and Z
 
   for (const [label, extension] of [['Export HTML', 'html'], ['Export HTML ZIP', 'zip']]) {
     const output = join(workspace, 'Exports', `${name}.${extension}`)
+    await page.getByRole('tab', { name: 'Export' }).click()
     await page.getByRole('button', { name: label, exact: true }).click()
     await expect(page.getByRole('status').filter({ hasText: output })).toBeVisible()
     let html = output

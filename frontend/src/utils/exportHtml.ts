@@ -1,3 +1,4 @@
+import { validateFilename } from './filename'
 import { zip } from 'fflate'
 import canvasCss from '../App.css?inline'
 import baseCss from '../index.css?inline'
@@ -10,8 +11,7 @@ import { isDigitalSignage } from './advertising'
 const escapeHtml = (value: string) => value.replace(/[&<>"']/g, (character) =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]!)
 
-const exportName = (project: CTAProject) =>
-  project.project.name.replace(/[<>:"/\\|?*]/g, '-').trim().replace(/\.+$/, '') || project.id
+const exportName = (project: CTAProject) => validateFilename(project.project.name)
 
 type ExportFormat = 'html' | 'zip'
 type SavePicker = (options: {
@@ -21,13 +21,13 @@ type SavePicker = (options: {
   types: { description: string; accept: Record<string, string[]> }[]
 }) => Promise<FileSystemFileHandle>
 
-export const chooseExportFile = (project: CTAProject, format: ExportFormat) => {
+export const chooseNamedFile = (name: string, format: ExportFormat | 'json' | 'png') => {
   const browser = window as Window & { showSaveFilePicker?: SavePicker }
   if (!browser.showSaveFilePicker) throw new Error('Use Chrome with the Save As dialog to export this file.')
   const extension = `.${format}`
   return browser.showSaveFilePicker({
     id: 'cta-export',
-    suggestedName: exportName(project) + extension,
+    suggestedName: validateFilename(name) + extension,
     excludeAcceptAllOption: true,
     types: [{
       description: format === 'html' ? 'HTML document' : 'ZIP archive',
@@ -35,6 +35,9 @@ export const chooseExportFile = (project: CTAProject, format: ExportFormat) => {
     }],
   })
 }
+
+export const chooseExportFile = (project: CTAProject, format: ExportFormat) =>
+  chooseNamedFile(project.project.name, format)
 
 export const writeExportFile = async (file: FileSystemFileHandle, blob: Blob) => {
   const stream = await file.createWritable()

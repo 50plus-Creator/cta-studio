@@ -1,3 +1,4 @@
+import { openPanel } from './editorPanels'
 import { existsSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { expect, test } from '@playwright/test'
@@ -10,6 +11,7 @@ test('field MP4 integrity, switching, seek, loop and CTA timing', async ({ page,
   const events: string[] = []
   page.on('console', (message) => { if (message.text().includes('[CTA video]')) events.push(message.text()) })
   await page.goto('/')
+  await openPanel(page, 'Media')
   await page.getByLabel('Media Type').selectOption('video')
   const video = page.locator('video')
   const overlay = page.locator('.canvas-media-overlay')
@@ -58,6 +60,7 @@ test('field MP4 integrity, switching, seek, loop and CTA timing', async ({ page,
   await page.waitForFunction((src) => Object.values(localStorage).some((v) => v.includes(src)), previous)
   await page.reload()
   await expect(video).toHaveAttribute('src', previous)
+  await openPanel(page, 'Media')
   await expect(page.getByLabel('CTA Display')).toHaveValue('last-seconds')
   await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.currentTime)).toBeGreaterThan(0)
   await test.info().attach('video-events', { body: events.join('\n'), contentType: 'text/plain' })
@@ -65,6 +68,7 @@ test('field MP4 integrity, switching, seek, loop and CTA timing', async ({ page,
 
 test('playback failure exposes code and currentSrc', async ({ page }) => {
   await page.goto('/')
+  await openPanel(page, 'Media')
   await page.getByLabel('Media Type').selectOption('video')
   await page.route('**/api/media/upload', (route) => route.fulfill({ json: { filename: 'missing.mp4', url: 'http://127.0.0.1:8100/media/missing.mp4' } }))
   await page.getByLabel('Choose Video').setInputFiles({ name: 'missing.mp4', mimeType: 'video/mp4', buffer: Buffer.from('bad') })
@@ -79,12 +83,16 @@ test('playback failure exposes code and currentSrc', async ({ page }) => {
 
 test('AI CTA apply preserves video display settings', async ({ page }) => {
   await page.goto('/')
+  await openPanel(page, 'Media')
   await page.getByLabel('Media Type').selectOption('video')
   await page.getByLabel('CTA Display').selectOption('hidden')
   await page.route('**/api/ai/generate-cta', (route) => route.fulfill({ json: { headline: 'AI headline', message: 'AI message', buttonText: 'AI action', subText: 'AI subtitle' } }))
   await page.getByRole('button', { name: 'Generate CTA', exact: true }).click()
   await page.getByRole('button', { name: 'Apply', exact: true }).click()
+  await openPanel(page, 'Content')
   await expect(page.getByLabel('Headline', { exact: true })).toHaveValue('AI headline')
+  await openPanel(page, 'CTA / Contact')
   await expect(page.getByLabel('Action 1', { exact: true })).toHaveValue('AI action')
+  await openPanel(page, 'Media')
   await expect(page.getByLabel('CTA Display')).toHaveValue('hidden')
 })

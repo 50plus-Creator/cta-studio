@@ -1,16 +1,23 @@
+import { useUiLanguage } from '../uiLanguage'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import Preview from './Preview'
 import ContentPanel from './panels/ContentPanel'
 import SettingsPanel from './panels/SettingsPanel'
+import type { Props as SettingsProps } from './panels/SettingsPanel'
+import TemplatePanel from './panels/TemplatePanel'
+import type { Feedback } from './panels/TemplateFeedback'
+import { validateFilename } from '../utils/filename'
+import { blankDesign, readTemplate } from '../utils/templateDesign'
+import { listWorkspaceExports, listWorkspaceTemplates, openWorkspaceExport, saveWorkspaceTemplate } from '../utils/workspaceApi'
 import { mockCTAProjects } from '../data/projects'
 import christmasJewelryProject from '../data/projects/christmasJewelryProject'
 import { getTemplateDefinition } from '../data/templates'
 import type { CTAProject } from '../types/template'
 import { exportCanvasToPng } from '../utils/exportCanvas'
-import { chooseExportFile, downloadHtml, downloadStandaloneHtml, openHtmlPreview, writeExportFile } from '../utils/exportHtml'
+import { chooseExportFile, chooseNamedFile, downloadHtml, downloadStandaloneHtml, openHtmlPreview, writeExportFile } from '../utils/exportHtml'
 import { loadProjectLocal, loadProjectsLocal, loadSavedProjectsLocal, saveProjectLocal } from '../utils/projectStorage'
 import { defaultWorkspace, openWorkspace, readWorkspaceRoot, rememberWorkspace, writeWorkspaceExport, writeWorkspaceProject } from '../utils/workspaceApi'
-import type { Workspace } from '../utils/workspaceApi'
+import type { Workspace, WorkspaceFile, WorkspaceTemplate } from '../utils/workspaceApi'
 
 const createInitialProjects = () =>
   Object.fromEntries(loadProjectsLocal(mockCTAProjects).map((project) => {
@@ -39,6 +46,7 @@ type SaveStatus = 'dirty' | 'saving' | 'saved'
 const nameKey = (name: string) => name.trim().normalize('NFKC').toLowerCase()
 
 const Editor = ({ workspace, onWorkspaceChange }: { workspace: Workspace | null; onWorkspaceChange: (value: Workspace) => void }) => {
+  const { t, message } = useUiLanguage()
   const [projects, setProjects] = useState<Record<string, CTAProject>>(() => workspace
     ? Object.fromEntries([...mockCTAProjects, ...workspace.projects, ...workspace.drafts].map((item) => [item.id, item]))
     : createInitialProjects())
@@ -51,6 +59,7 @@ const Editor = ({ workspace, onWorkspaceChange }: { workspace: Workspace | null;
   const [htmlExportState, setHtmlExportState] = useState<'idle' | 'html' | 'zip' | 'failed'>('idle')
   const [htmlExportError, setHtmlExportError] = useState('')
   const [savedLocation, setSavedLocation] = useState('')
+  const [projectSaveLocation, setProjectSaveLocation] = useState('')
   const [activeProjectId, setActiveProjectId] = useState(() => {
     const requested = new URLSearchParams(window.location.search).get('project')
     return requested && Object.hasOwn(projects, requested) ? requested : mockCTAProjects[0].id
@@ -61,12 +70,41 @@ const Editor = ({ workspace, onWorkspaceChange }: { workspace: Workspace | null;
   const exportInFlight = useRef(false)
   const autoSaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const savedStatusTimers = useRef<Record<string, ReturnType<typeof setTimeout>>>({})
-  const project = projects[activeProjectId]
-  const template = getTemplateDefinition(project.template.id, project.template.version)
+  const [editing, setEditing] = useState<{ design: CTAProject; original?: WorkspaceTemplate; dirty: boolean } | null>(null)
+  const [templates, setTemplates] = useState<WorkspaceTemplate[]>([])
+  const [selectedTemplate, setSelectedTemplate] = useState('')
+  const [templateFeedback, setTemplateFeedback] = useState<Feedback | null>(null)
+  const [savingTemplate, setSavingTemplate] = useState(false)
+  const [exports, setExports] = useState<WorkspaceFile[]>([])
+  const [libraryError, setLibraryError] = useState('')
+  const [editHost, setEditHost] = useState<HTMLDivElement | null>(null)
+  const [newName, setNewName] = useState('')
+  const project = editing?.design ?? projects[activeProjectId]
+  const refreshExports = useCallback(async () => {
+    if (workspace) setExports(await listWorkspaceExports(workspace.root))
+  }, [workspace])
+  const reportLibraryError = (error: unknown) => setLibraryError(String(error))
 
   useEffect(() => {
-    document.documentElement.lang = project.locale
-  }, [project.locale])
+    if (!workspace) return
+    let active = true
+    void listWorkspaceTemplates(workspace.root).then((items) => {
+      const valid: WorkspaceTemplate[] = []
+      for (const item of items) {
+        try { valid.push(readTemplate(item)) }
+        catch { if (active) setLibraryError('Some Workspace templates could not be read.') }
+      }
+      if (active) setTemplates((current) => {
+        const savedIds = new Set(current.map((item) => item.design.id))
+        return [...valid.filter((item) => !savedIds.has(item.design.id)), ...current]
+      })
+    }).catch((error: unknown) => { if (active) setLibraryError(String(error)) })
+    void listWorkspaceExports(workspace.root).then((items) => {
+      if (active) setExports(items)
+    }).catch((error: unknown) => { if (active) setLibraryError(String(error)) })
+    return () => { active = false }
+  }, [workspace])
+  const template = getTemplateDefinition(project.template.id, project.template.version)
 
   useEffect(() => {
     if (!workspace && activeProjectId === christmasJewelryProject.id && !loadProjectLocal(activeProjectId)) {
@@ -89,6 +127,10 @@ const Editor = ({ workspace, onWorkspaceChange }: { workspace: Workspace | null;
   }, [workspace])
 
   const updateProject = (nextProject: CTAProject) => {
+    if (editing) {
+      setEditing({ ...editing, design: nextProject, dirty: true })
+      return
+    }
     const savedStatusTimer = savedStatusTimers.current[nextProject.id]
     if (savedStatusTimer) {
       clearTimeout(savedStatusTimer)
@@ -140,10 +182,10 @@ const Editor = ({ workspace, onWorkspaceChange }: { workspace: Workspace | null;
   }
 
   const validatedName = (saveAs: boolean) => {
-    const name = (draftName ?? project.project.name).trim()
-    if (!name) {
-      setSaveError('Enter a project name.')
-      return
+    const name = draftName ?? project.project.name
+    if (draftName !== null || saveAs) {
+      try { validateFilename(name) }
+      catch (error) { setSaveError(String(error)); return }
     }
     const taken = [...Object.values(projectsRef.current), ...loadSavedProjectsLocal()]
       .some((item) => (saveAs || item.id !== activeProjectId) && nameKey(item.project.name) === nameKey(name))
@@ -160,7 +202,7 @@ const Editor = ({ workspace, onWorkspaceChange }: { workspace: Workspace | null;
     if (name === undefined) return
     clearAutoSave()
     if (workspace) {
-      setSavedLocation('')
+      setProjectSaveLocation('')
       const current = projectsRef.current[activeProjectId]
       const record = { ...current, project: { ...current.project, name, lastModified: new Date().toISOString() } }
       setSaveStatuses((status) => ({ ...status, [record.id]: 'saving' }))
@@ -175,7 +217,7 @@ const Editor = ({ workspace, onWorkspaceChange }: { workspace: Workspace | null;
         setDirtyProjects((dirty) => ({ ...dirty, [record.id]: !unchanged }))
         setSaveStatuses((status) => ({ ...status, [record.id]: unchanged ? 'saved' : 'dirty' }))
         setDraftName(null)
-        setSavedLocation(saved.path)
+        setProjectSaveLocation(saved.path)
       } catch (error) {
         setSaveStatuses((status) => ({ ...status, [record.id]: 'dirty' }))
         setSaveError(String(error))
@@ -195,15 +237,19 @@ const Editor = ({ workspace, onWorkspaceChange }: { workspace: Workspace | null;
     setActiveProjectId(projectId)
   }
 
-  const saveProjectAs = async () => {
-    const name = validatedName(true)
-    if (name === undefined) return
-    const copy = structuredClone(projectsRef.current[activeProjectId])
+  const saveProjectAs = async (source = projectsRef.current[activeProjectId], requestedName?: string) => {
+    const name = requestedName === undefined ? validatedName(true) : validateFilename(requestedName)
+    if (name === undefined) return false
+    if (requestedName !== undefined && [...Object.values(projectsRef.current), ...loadSavedProjectsLocal()]
+      .some((item) => nameKey(item.project.name) === nameKey(name))) {
+      throw new Error('A project with this name already exists.')
+    }
+    const copy = structuredClone(source)
     copy.id = crypto.randomUUID()
     copy.project.name = name
     if (workspace) {
       clearAutoSave()
-      setSavedLocation('')
+      setProjectSaveLocation('')
       setSaveStatuses((status) => ({ ...status, [activeProjectId]: 'saving' }))
       try {
         if (dirtyProjects[activeProjectId]) await writeProject(projectsRef.current[activeProjectId], true)
@@ -212,17 +258,25 @@ const Editor = ({ workspace, onWorkspaceChange }: { workspace: Workspace | null;
         savedWorkspaceProjects.current.set(copy.id, copy)
         projectsRef.current = { ...projectsRef.current, [copy.id]: copy }
         setProjects(projectsRef.current)
-        setSavedLocation(saved.path)
+        setProjectSaveLocation(saved.path)
         activateProject(copy.id)
+        return true
       } catch (error) {
+        if (requestedName !== undefined) throw error
         setSaveError(String(error))
       } finally {
         setSaveStatuses((status) => ({ ...status, [activeProjectId]: dirtyProjects[activeProjectId] ? 'dirty' : 'saved' }))
       }
       return
     }
+    if (dirtyProjects[activeProjectId] && !persistProject(activeProjectId)) {
+      if (requestedName !== undefined) throw new Error('Unable to preserve the unsaved project.')
+      setSaveError('Unable to preserve the unsaved project.')
+      return false
+    }
     const savedProject = saveProjectLocal(copy)
     if (!savedProject) {
+      if (requestedName !== undefined) throw new Error('Unable to save the new project locally.')
       setSaveError('Unable to save the new project locally.')
       return
     }
@@ -230,10 +284,13 @@ const Editor = ({ workspace, onWorkspaceChange }: { workspace: Workspace | null;
     projectsRef.current = { ...projectsRef.current, [savedProject.id]: savedProject }
     setProjects(projectsRef.current)
     activateProject(savedProject.id)
+    return true
   }
 
+  const leaveTemplate = () => !editing?.dirty || window.confirm(t('Leave the template with unsaved changes?'))
+
   const selectProject = async (projectId: string) => {
-    if (projectId === activeProjectId) return
+    if (!projectId || (!editing && projectId === activeProjectId) || !leaveTemplate()) return
     clearAutoSave()
     if (dirtyProjects[activeProjectId]) {
       try {
@@ -244,21 +301,42 @@ const Editor = ({ workspace, onWorkspaceChange }: { workspace: Workspace | null;
         return
       }
     }
+    setEditing(null)
     activateProject(projectId)
   }
 
   const exportProject = async () => {
-    const exportCanvas = document.getElementById('cta-export-canvas')
-    const currentProject = projectsRef.current[activeProjectId]
-    if (!exportCanvas || !currentProject || currentProject.outputSettings.format !== 'png' || isExporting) return
-
+    const canvas = document.getElementById('cta-export-canvas')
+    if (!canvas || project.outputSettings.format !== 'png' || exportInFlight.current) return
+    exportInFlight.current = true
     setIsExporting(true)
-    await exportCanvasToPng(exportCanvas, currentProject)
-    setIsExporting(false)
+    setSavedLocation('')
+    setHtmlExportState('idle')
+    try {
+      const name = validateFilename(draftName ?? project.project.name)
+      const file = workspace ? null : await chooseNamedFile(name, 'png')
+      const blob = await exportCanvasToPng(canvas, project)
+      if (file) {
+        await writeExportFile(file, blob)
+        setSavedLocation(file.name)
+      } else if (workspace) {
+        const result = await writeWorkspaceExport(workspace.root, name + '.png', blob)
+        setSavedLocation(result.path)
+        void refreshExports().catch(reportLibraryError)
+      }
+    } catch (error) {
+      if (!(error instanceof DOMException && error.name === 'AbortError')) {
+        setHtmlExportError(String(error))
+        setHtmlExportState('failed')
+      }
+    } finally {
+      exportInFlight.current = false
+      setIsExporting(false)
+    }
   }
 
   useEffect(() => {
-    if (!dirtyProjects[activeProjectId]) return
+    if (!dirtyProjects[activeProjectId] || editing) return
 
     if (autoSaveTimer.current) clearTimeout(autoSaveTimer.current)
     autoSaveTimer.current = setTimeout(() => {
@@ -270,98 +348,207 @@ const Editor = ({ workspace, onWorkspaceChange }: { workspace: Workspace | null;
     return () => {
       if (autoSaveTimer.current) clearTimeout(autoSaveTimer.current)
     }
-  }, [activeProjectId, dirtyProjects, persistProject, project, workspace, writeProject])
+  }, [activeProjectId, dirtyProjects, persistProject, project, editing, workspace, writeProject])
 
   useEffect(() => () => {
     if (autoSaveTimer.current) clearTimeout(autoSaveTimer.current)
     Object.values(savedStatusTimers.current).forEach(clearTimeout)
   }, [])
 
-  return (
+  const openDesign = async (design: CTAProject, original?: WorkspaceTemplate) => {
+    if (!leaveTemplate()) return
+    if (!editing && dirtyProjects[activeProjectId]) {
+      clearAutoSave()
+      try {
+        if (workspace) await writeProject(projectsRef.current[activeProjectId], true)
+        else if (!persistProject(activeProjectId)) throw new Error('Unable to preserve the project before editing the template.')
+      } catch (error) { setSaveError(String(error)); return }
+    }
+    setTemplateFeedback(null)
+    setEditing({ design: structuredClone(design), original, dirty: !original })
+    setDraftName(null)
+    setSaveError('')
+  }
+
+  const saveTemplate = async (name: string, source = project, original?: WorkspaceTemplate) => {
+    if (!workspace) throw new Error('Connect a Workspace to save templates.')
+    validateFilename(name)
+    const design = structuredClone(source)
+    design.id = original?.design.id ?? crypto.randomUUID()
+    design.project = { ...design.project, name, lastModified: new Date().toISOString() }
+    if (JSON.stringify(design).includes('"blob:')) throw new Error('Upload temporary media before saving the template.')
+    const saved = await saveWorkspaceTemplate(workspace.root, { version: 1, design }, original)
+    setTemplates((items) => [...items.filter((item) => item.design.id !== saved.design.id), saved])
+    setSelectedTemplate(saved.design.id)
+    return saved
+  }
+
+  const saveTemplateDraft = async (copy = false) => {
+    if (savingTemplate) return
+    setSavingTemplate(true)
+    setTemplateFeedback(null)
+    setSaveError('')
+    try {
+      const saved = await saveTemplate(draftName ?? project.project.name, project, copy ? undefined : editing?.original)
+      if (!copy) {
+        setEditing({ design: saved.design, original: saved, dirty: false })
+        setDraftName(null)
+      }
+      setTemplateFeedback({ kind: 'success', text: 'Template saved: {name}', name: saved.design.project.name })
+    } catch (error) {
+      setTemplateFeedback({ kind: 'error', text: String(error) })
+    } finally {
+      setSavingTemplate(false)
+    }
+  }
+
+  const useTemplate = async (design: CTAProject, name: string) => {
+    if (!leaveTemplate()) return
+    if (await saveProjectAs(design, name)) setEditing(null)
+  }
+
+  const settings: Omit<SettingsProps, 'area'> = {
+    templateEditing: Boolean(editing),
+    templateFeedback: editing ? templateFeedback : null,
+    data: project,
+    onChange: updateProject,
+    onSave: () => void (editing ? saveTemplateDraft() : saveProject()),
+    onSaveAs: () => {
+      if (!editing) void saveProjectAs()
+      else void saveTemplateDraft(true)
+    },
+    projectName: draftName ?? project.project.name,
+    onProjectNameChange: (name) => {
+      setDraftName(name)
+      setSaveError('')
+      setTemplateFeedback(null)
+      if (editing) setEditing({ ...editing, dirty: true })
+    },
+    saveError,
+    saveStatus: editing ? (savingTemplate ? 'saving' : editing.dirty ? 'dirty' : 'saved') : saveStatuses[activeProjectId] === 'saving' ? 'saving'
+      : dirtyProjects[activeProjectId] || (draftName !== null && draftName !== project.project.name) ? 'dirty'
+        : saveStatuses[activeProjectId] ?? 'saved',
+    workspaceRoot: workspace?.root ?? '',
+    savedLocation,
+    projectSaveLocation,
+    onOpenWorkspace: async (root) => {
+      if (!leaveTemplate()) return
+      if (exportInFlight.current) throw new Error('Wait for the current export to finish.')
+      clearAutoSave()
+      if (workspace) {
+        for (const [id, dirty] of Object.entries(dirtyProjects)) {
+          if (dirty) await writeProject(projectsRef.current[id], true)
+        }
+      } else if (dirtyProjects[activeProjectId] && !persistProject(activeProjectId)) {
+        throw new Error('Unable to preserve the unsaved project before opening the Workspace.')
+      }
+      const opened = await openWorkspace(root || (await defaultWorkspace()).root, loadSavedProjectsLocal())
+      rememberWorkspace(opened.root)
+      onWorkspaceChange(opened)
+    },
+    onExport: () => void exportProject(),
+    isExporting,
+    onPreview: () => {
+      const canvas = document.getElementById('cta-export-canvas')
+      if (canvas) openHtmlPreview(canvas, project)
+    },
+    onHtmlExport: async (format) => {
+      const canvas = document.getElementById('cta-export-canvas')
+      if (!canvas || exportInFlight.current) return
+      exportInFlight.current = true
+      setSavedLocation('')
+      setHtmlExportState(format)
+      try {
+        const name = validateFilename(draftName ?? project.project.name)
+        const exportProject = { ...project, project: { ...project.project, name } }
+        const download = format === 'html' ? downloadStandaloneHtml : downloadHtml
+        if (workspace) {
+          await download(canvas, exportProject, template, async (filename, blob) => {
+            const result = await writeWorkspaceExport(workspace.root, filename, blob)
+            setSavedLocation(result.path)
+            void refreshExports().catch(reportLibraryError)
+          })
+        } else {
+          const file = await chooseExportFile(exportProject, format)
+          await download(canvas, exportProject, template, (_filename, blob) => writeExportFile(file, blob))
+          setSavedLocation(file.name)
+        }
+        setHtmlExportState('idle')
+      } catch (error) {
+        if (error instanceof DOMException && error.name === 'AbortError') {
+          setHtmlExportState('idle')
+          return
+        }
+        setHtmlExportError(error instanceof Error ? error.message
+          : format === 'html' ? 'Unable to create the HTML file.' : 'Unable to create the ZIP package.')
+        setHtmlExportState('failed')
+      } finally {
+        exportInFlight.current = false
+      }
+    },
+    htmlExportState,
+    htmlExportError,
+  }
+
+  return <div className="studio">
+    <SettingsPanel {...settings} area="header" />
     <div className="editor-body">
-      <ContentPanel data={project} template={template} onChange={updateProject} />
-      <Preview data={project} template={template} />
-      <SettingsPanel
-        data={project}
-        template={template}
-        projects={Object.values(projects)}
-        onProjectSelect={selectProject}
-        onChange={updateProject}
-        onSave={saveProject}
-        onSaveAs={saveProjectAs}
-        projectName={draftName ?? project.project.name}
-        onProjectNameChange={(name) => {
-          setDraftName(name)
-          setSaveError('')
-        }}
-        saveError={saveError}
-        saveStatus={saveStatuses[activeProjectId] === 'saving' ? 'saving'
-          : dirtyProjects[activeProjectId] || (draftName !== null && draftName !== project.project.name) ? 'dirty'
-            : saveStatuses[activeProjectId] ?? 'saved'}
-        workspaceRoot={workspace?.root ?? ''}
-        savedLocation={savedLocation}
-        onOpenWorkspace={async (root) => {
-          if (exportInFlight.current) throw new Error('Wait for the current export to finish.')
-          clearAutoSave()
-          if (workspace) {
-            for (const [id, dirty] of Object.entries(dirtyProjects)) {
-              if (dirty) await writeProject(projectsRef.current[id], true)
-            }
-          } else if (dirtyProjects[activeProjectId] && !persistProject(activeProjectId)) {
-            throw new Error('Unable to preserve the unsaved project before opening the Workspace.')
-          }
-          const opened = await openWorkspace(root || (await defaultWorkspace()).root, loadSavedProjectsLocal())
-          rememberWorkspace(opened.root)
-          onWorkspaceChange(opened)
-        }}
-        onExport={exportProject}
-        isExporting={isExporting}
-        onPreview={() => {
-          const canvas = document.getElementById('cta-export-canvas')
-          if (canvas) openHtmlPreview(canvas, project)
-        }}
-        onHtmlExport={async (format) => {
-          const canvas = document.getElementById('cta-export-canvas')
-          if (!canvas || exportInFlight.current) return
-          exportInFlight.current = true
-          setSavedLocation('')
-          setHtmlExportState(format)
-          try {
-            const name = (draftName ?? project.project.name).trim()
-            if (!name) throw new Error('Enter a project name.')
-            const exportProject = { ...project, project: { ...project.project, name } }
-            const download = format === 'html' ? downloadStandaloneHtml : downloadHtml
-            if (workspace) {
-              await download(canvas, exportProject, template, async (filename, blob) => {
-                const result = await writeWorkspaceExport(workspace.root, filename, blob)
-                setSavedLocation(result.path)
-              })
-            } else {
-              const file = await chooseExportFile(exportProject, format)
-              await download(canvas, exportProject, template, (_filename, blob) => writeExportFile(file, blob))
-              setSavedLocation(file.name)
-            }
-            setHtmlExportState('idle')
-          } catch (error) {
-            if (error instanceof DOMException && error.name === 'AbortError') {
-              setHtmlExportState('idle')
-              return
-            }
-            setHtmlExportError(error instanceof Error ? error.message
-              : format === 'html' ? 'Unable to create the HTML file.' : 'Unable to create the ZIP package.')
-            setHtmlExportState('failed')
-          } finally {
-            exportInFlight.current = false
-          }
-        }}
-        htmlExportState={htmlExportState}
-        htmlExportError={htmlExportError}
-      />
+      <aside className="panel content-panel">
+        <details open><summary><img className="studio-icon" src="/work-link-brand/icon_mywork.png" alt="" />{t("Projects")}</summary>
+          <label>{t("Open project")}<select value={editing ? '' : activeProjectId}
+            disabled={settings.saveStatus === 'saving'} onChange={(event) => void selectProject(event.target.value)}>
+            {editing && <option value="">{t("Editing template")}</option>}
+            {Object.values(projects).sort((a, b) => b.project.lastModified.localeCompare(a.project.lastModified))
+              .map((item) => <option key={item.id} value={item.id}>{item.project.name}</option>)}
+          </select></label>
+          <label>{t("New project name")}<input value={newName} onChange={(event) => setNewName(event.target.value)} /></label>
+          <button type="button" disabled={settings.saveStatus === 'saving'} onClick={() => {
+            void useTemplate(blankDesign(project), newName).then(() => setNewName(''))
+              .catch((error: unknown) => setSaveError(String(error)))
+          }}><img className="studio-icon" src="/work-link-brand/icon_new_project.png" alt="" />{t("Create Project")}</button>
+        </details>
+        <TemplatePanel templates={templates} workspaceRoot={workspace?.root ?? ''}
+          selected={selectedTemplate} onSelect={setSelectedTemplate}
+          onBlank={(image, reference) => {
+            const design = blankDesign(project)
+            if (image && reference) design.metadata.designReference = image
+            if (image && !reference) design.assets.background = { src: image }
+            void openDesign(design)
+          }}
+          onSave={saveTemplate}
+          onEdit={(original) => { void openDesign(original.design, original) }}
+          onUse={useTemplate}
+          onUseBuiltIn={async (id, name) => {
+            const seed = mockCTAProjects.find((item) => item.template.id === id)
+            if (!seed) throw new Error('Built-in template unavailable.')
+            await useTemplate(seed, name)
+          }}
+        />
+        <details><summary>{t("Assets")}</summary>
+          <label>{t("Logo image reference")}<input value={project.assets.logo?.src ?? ''} placeholder={t("Asset URL or reference")} onChange={(event) => updateProject({ ...project, assets: { ...project.assets, logo: { ...project.assets.logo, src: event.target.value } } })} /></label>
+          <label>{t("Background texture reference")}<input value={project.assets.background?.src ?? ''} placeholder={t("Background/texture asset only")} onChange={(event) => updateProject({ ...project, assets: { ...project.assets, background: { ...project.assets.background, src: event.target.value || undefined } } })} /></label>
+          <label>{t("Decorative graphic reference")}<input value={project.assets.decorative?.src ?? ''} placeholder={t("Optional visual decoration")} onChange={(event) => updateProject({ ...project, assets: { ...project.assets, decorative: { ...project.assets.decorative, src: event.target.value || undefined } } })} /></label>
+          <label>{t("QR image reference")}<input value={project.contact.qrImage?.src ?? ''} placeholder={t("Optional QR image; destination remains separate")} onChange={(event) => updateProject({ ...project, contact: { ...project.contact, qrImage: { ...project.contact.qrImage, src: event.target.value || undefined } } })} /></label>
+          <label>{t("Hero image reference")}<input value={project.assets.hero?.src ?? ''} placeholder={t("Asset URL or reference")} onChange={(event) => updateProject({ ...project, assets: { ...project.assets, hero: { ...project.assets.hero, src: event.target.value } } })} /></label>
+          {typeof project.metadata.designReference === 'string' && <img style={{ maxWidth: '100%' }} alt={t("Design reference")} src={project.metadata.designReference} />}
+        </details>
+        {libraryError && <p role="alert">{message(libraryError)}</p>}
+        <ContentPanel data={project} template={template} onChange={updateProject} />
+      </aside>
+      <Preview data={project} template={template} editHost={editHost} onChange={updateProject} />
+      <SettingsPanel {...settings} area="right" editHostRef={setEditHost} exportFiles={<>
+        {workspace && <button type="button" onClick={() => void refreshExports().catch(reportLibraryError)}>{t("Refresh Workspace exports")}</button>}
+        {exports.length > 0 && <ul>{exports.map((file) => <li key={file.name}>
+          <button title={file.path} type="button" onClick={() => workspace &&
+            void openWorkspaceExport(workspace.root, file.name).catch(reportLibraryError)}>{file.name}</button>
+        </li>)}</ul>}
+      </>} />
     </div>
-  )
+  </div>
 }
 
 const EditorLayout = () => {
+  const { t, message } = useUiLanguage()
   const [root] = useState(readWorkspaceRoot)
   const [workspace, setWorkspace] = useState<Workspace | null>(null)
   const [startupError, setStartupError] = useState('')
@@ -376,9 +563,9 @@ const EditorLayout = () => {
     })
     return () => { active = false }
   }, [root])
-  if (root && !workspace && !startupError) return <p role="status">Opening Workspace…</p>
+  if (root && !workspace && !startupError) return <p role="status">{t("Opening Workspace…")}</p>
   return <>
-    {startupError && !workspace && <p role="alert">{startupError} Browser projects are available.</p>}
+    {startupError && !workspace && <p role="alert">{message(startupError)}{' '}{t("Browser projects are available.")}</p>}
     <Editor key={`${workspace?.root ?? 'browser'}:${workspaceVersion}`} workspace={workspace}
       onWorkspaceChange={(opened) => {
         setWorkspace(opened)

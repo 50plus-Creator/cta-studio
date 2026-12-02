@@ -1,3 +1,4 @@
+import { useUiLanguage } from '../../uiLanguage'
 import { useEffect, useRef, useState } from 'react'
 import type { CTAProject, MediaAsset, MediaType } from '../../types/template'
 import { uploadVideo } from '../../services/mediaApi'
@@ -7,6 +8,7 @@ import { isDigitalSignage } from '../../utils/advertising'
 type Props = { data: CTAProject; onChange: (project: CTAProject) => void }
 
 const MediaPanel = ({ data, onChange }: Props) => {
+  const { t, message } = useUiLanguage()
   const media = data.assets.media
   const signage = isDigitalSignage(data)
   const type = media?.type ?? 'image'
@@ -73,53 +75,53 @@ const MediaPanel = ({ data, onChange }: Props) => {
   }
 
   return <section className="media-panel">
-    <strong>Media</strong>
-    <label>Main ad video path or URL<input value={data.assets.mainAdVideo?.src ?? ''} onChange={(event) => {
+    <strong>{t("Media")}</strong>
+    <label>{t("Main ad video path or URL")}<input value={data.assets.mainAdVideo?.src ?? ''} onChange={(event) => {
       mainAdRequest.current?.abort()
       setMainAdStatus('')
       updateMainAd(event.target.value)
     }} /></label>
-    <label>Choose main ad MP4<input type="file" accept=".mp4,video/mp4" onChange={(event) => { void uploadMainAd(event.target.files?.[0]); event.target.value = '' }} /></label>
-    {mainAdStatus && <small role="status">{mainAdStatus}</small>}
-    <label>Media Type<select value={type} onChange={(event) => chooseType(event.target.value as MediaType)}>
-      <option value="image">Image</option><option value="video">Local Video</option><option value="embed">Embed Video</option>
+    <label>{t("Choose main ad MP4")}<input type="file" accept=".mp4,video/mp4" onChange={(event) => { void uploadMainAd(event.target.files?.[0]); event.target.value = '' }} /></label>
+    {mainAdStatus && <small role="status">{message(mainAdStatus)}</small>}
+    <label>{t("Media Type")}<select value={type} onChange={(event) => chooseType(event.target.value as MediaType)}>
+      <option value="image">{t("Image")}</option><option value="video">{t("Local Video")}</option><option value="embed">{t("Embed Video")}</option>
     </select></label>
     {type === 'video' && <>
-      <label>BGM volume (%)<input type="number" min="0" max="100" value={Math.round((media?.volume ?? 1) * 100)} onChange={(event) => {
+      <label>{t("BGM volume (%)")}<input type="number" min="0" max="100" value={Math.round((media?.volume ?? 1) * 100)} onChange={(event) => {
         const value = event.target.valueAsNumber
         if (Number.isFinite(value)) updateMedia({ ...media!, volume: Math.min(100, Math.max(0, value)) / 100 })
       }} /></label>
-      <label>Video path or URL<input value={media?.src ?? ''} onChange={(event) => {
+      <label>{t("Video path or URL")}<input value={media?.src ?? ''} onChange={(event) => {
         request.current?.abort()
         setStatus('')
         setError('')
         updateMedia({ ...media, type: 'video', src: event.target.value, id: undefined, alt: undefined })
       }} /></label>
-      <label>Choose Video<input type="file" accept=".mp4,.webm,video/mp4,video/webm" onChange={(event) => { void upload(event.target.files?.[0]); event.target.value = '' }} /></label>
-      <small>MP4 / WebM · up to 512 MB</small>
+      <label>{t("Choose Video")}<input type="file" accept=".mp4,.webm,video/mp4,video/webm" onChange={(event) => { void upload(event.target.files?.[0]); event.target.value = '' }} /></label>
+      <small>{t("MP4 / WebM · up to 512 MB")}</small>
       {media?.src && <small className="media-source">{media.alt ?? media.src}</small>}
     </>}
-    {type === 'embed' && <label>Embed URL<input type="url" value={embedInput} placeholder="https://www.youtube.com/watch?v=..." onChange={(event) => {
+    {type === 'embed' && <label>{t("Embed URL")}<input type="url" value={embedInput} placeholder="https://www.youtube.com/watch?v=..." onChange={(event) => {
       const value = event.target.value
       setEmbedInput(value)
       const normalized = normalizeEmbedUrl(value)
       setError(value && !normalized ? 'Use a valid HTTPS YouTube URL or Vimeo player URL.' : '')
       updateMedia({ ...media, type: 'embed', src: normalized ?? '' })
     }} /></label>}
-    {type !== 'image' && <>{(['autoplay', 'loop', 'muted'] as const).filter((flag) => !signage || flag === 'muted').map((flag) => <label className="checkbox-label" key={flag}><input type="checkbox" checked={media?.[flag] !== false} onChange={(event) => updateMedia({ ...media!, [flag]: event.target.checked })} />{flag}</label>)}<small>{signage ? 'Autoplay may require muted audio.' : 'Autoplay may require muted audio. Use player controls if playback is blocked.'}</small></>}
+    {type !== 'image' && <>{(['autoplay', 'loop', 'muted'] as const).filter((flag) => !signage || flag === 'muted').map((flag) => <label className="checkbox-label" key={flag}><input type="checkbox" checked={media?.[flag] !== false} onChange={(event) => updateMedia({ ...media!, [flag]: event.target.checked })} />{t(flag)}</label>)}<small>{signage ? t("Autoplay may require muted audio.") : t("Autoplay may require muted audio. Use player controls if playback is blocked.")}</small></>}
     {type !== 'image' && !signage && <>
-      <label>CTA Display<select value={type === 'embed' && media?.ctaDisplay !== 'hidden' ? 'always' : media?.ctaDisplay ?? 'last-seconds'} onChange={(event) => updateMedia({ ...media!, ctaDisplay: event.target.value as MediaAsset['ctaDisplay'] })}>
-        {type === 'video' && <option value="last-seconds">Last {media?.ctaLastSeconds ?? 3} seconds</option>}
-        <option value="always">Always</option><option value="hidden">Hidden</option>
+      <label>{t("CTA Display")}<select value={type === 'embed' && media?.ctaDisplay !== 'hidden' ? 'always' : media?.ctaDisplay ?? 'last-seconds'} onChange={(event) => updateMedia({ ...media!, ctaDisplay: event.target.value as MediaAsset['ctaDisplay'] })}>
+        {type === 'video' && <option value="last-seconds">{t('Last {seconds} seconds', { seconds: media?.ctaLastSeconds ?? 3 })}</option>}
+        <option value="always">{t("Always")}</option><option value="hidden">{t("Hidden")}</option>
       </select></label>
-      {type === 'video' && (media?.ctaDisplay ?? 'last-seconds') === 'last-seconds' && <label>CTA seconds<input type="number" min="1" max="60" step="1" value={media?.ctaLastSeconds ?? 3} onChange={(event) => {
+      {type === 'video' && (media?.ctaDisplay ?? 'last-seconds') === 'last-seconds' && <label>{t("CTA seconds")}<input type="number" min="1" max="60" step="1" value={media?.ctaLastSeconds ?? 3} onChange={(event) => {
         const value = event.target.valueAsNumber
         if (Number.isFinite(value)) updateMedia({ ...media!, ctaLastSeconds: Math.max(1, Math.min(60, value)) })
       }} /></label>}
-      {type === 'embed' && <small>Embed timing is unavailable. Last-seconds settings use Always for embeds.</small>}
+      {type === 'embed' && <small>{t("Embed timing is unavailable. Last-seconds settings use Always for embeds.")}</small>}
     </>}
-    {status && <p role="status">{status}</p>}
-    {error && <p role="alert">Error: {error}</p>}
+    {status && <p role="status">{message(status)}</p>}
+    {error && <p role="alert">{t("Error:")}{' '}{message(error)}</p>}
   </section>
 }
 

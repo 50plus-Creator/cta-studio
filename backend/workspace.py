@@ -9,6 +9,7 @@ from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
+from fastapi.responses import FileResponse
 
 
 def local_editor(request: Request):
@@ -164,8 +165,10 @@ def save_project(body: SaveProject):
 @router.post("/export")
 async def save_export(request: Request, root: str, name: str):
     workspace = require_workspace(root)
-    if (not re.fullmatch(r'[^<>:"/\\|?*\x00-\x1f]{1,180}\.(html|zip)', name, re.IGNORECASE)
-            or name.startswith(".")):
+    if (not re.fullmatch(r'[^<>:"/\\|?*\x00-\x1f]{1,180}\.(html|zip|png)', name, re.IGNORECASE)
+            or name.startswith(".") or name.rsplit(".", 1)[0].strip() != name.rsplit(".", 1)[0]
+            or name.rsplit(".", 1)[0].endswith(".")
+            or re.match(r"^(CON|PRN|AUX|NUL|COM[1-9\u00b9\u00b2\u00b3]|LPT[1-9\u00b9\u00b2\u00b3]|CONIN\$|CONOUT\$)(\.|$)", name, re.IGNORECASE)):
         raise HTTPException(400, "Invalid export filename.")
     directory = folder(workspace, "Exports")
     temporary = None
@@ -187,3 +190,59 @@ async def save_export(request: Request, root: str, name: str):
     finally:
         if temporary is not None:
             temporary.unlink(missing_ok=True)
+
+
+class SaveTemplate(BaseModel):
+    root: str
+    template: dict
+    previous: dict | None = None
+
+
+@router.get("/templates")
+def list_templates(root: str):
+    directory = folder(require_workspace(root), "Templates")
+    with write_lock:
+        return [read_record(path) for path in sorted(directory.glob("*.json"))
+                if path.is_file() and not path.is_symlink()]
+
+
+@router.post("/templates")
+def save_template(body: SaveTemplate):
+    directory = folder(require_workspace(body.root), "Templates")
+    design = body.template.get("design")
+    if body.template.get("version") != 1 or not isinstance(design, dict):
+        raise HTTPException(400, "Invalid template.")
+    key = project_id(design)
+    name = project_name_key(design)
+    path = directory / f"{key}.json"
+    with write_lock:
+        existing = read_record(path)
+        if existing != body.previous:
+            raise HTTPException(409, "This template has changed. Reopen it or save a copy.")
+        for other in directory.glob("*.json"):
+            if other != path and other.is_file() and not other.is_symlink():
+                saved = read_record(other)
+                if isinstance(saved, dict) and isinstance(saved.get("design"), dict):
+                    if project_name_key(saved["design"]) == name:
+                        raise HTTPException(409, "A template with this name already exists.")
+        write_record(path, body.template)
+    return body.template
+
+
+def available_exports(root: str):
+    directory = folder(require_workspace(root), "Exports")
+    return [p for p in sorted(directory.iterdir()) if p.is_file() and not p.is_symlink()
+            and p.suffix.lower() in {".html", ".zip", ".png"}]
+
+
+@router.get("/exports")
+def list_exports(root: str):
+    return [{"name": p.name, "path": str(p)} for p in available_exports(root)]
+
+
+@router.get("/export-file")
+def export_file(root: str, name: str):
+    for path in available_exports(root):
+        if path.name == name:
+            return FileResponse(path, filename=name, media_type="application/octet-stream")
+    raise HTTPException(404, "Export file not found.")

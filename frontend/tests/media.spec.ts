@@ -1,19 +1,25 @@
+import { openPanel } from './editorPanels'
+import { installTestSavePicker } from './savePicker'
 import { expect, test } from '@playwright/test'
 
 test('image export, local video playback, overlay, persistence and embeds', async ({ page, request }) => {
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
+  await installTestSavePicker(page.context())
   await page.goto('/')
   await expect(page.locator('.canvas-hero-image')).toBeVisible()
-  const project = page.getByLabel('CTA project')
+  const project = page.getByRole('combobox', { name: 'Open project' })
   const initialId = await project.inputValue()
   const otherId = 'demo-real-estate'
+  await openPanel(page, 'CTA / Contact')
   await page.getByLabel('Action 1', { exact: true }).fill('Phase 7 test CTA')
   await page.waitForFunction(() => Object.values(localStorage).some((value) => value.includes('Phase 7 test CTA')))
   const download = page.waitForEvent('download')
+  await page.getByRole('tab', { name: 'Export' }).click()
   await page.getByRole('button', { name: 'Export PNG', exact: true }).click()
   expect((await download).suggestedFilename()).toMatch(/\.png$/)
   await page.reload()
+  await openPanel(page, 'CTA / Contact')
   await expect(page.getByLabel('Action 1', { exact: true })).toHaveValue('Phase 7 test CTA')
 
   // Generate a real playable clip in the browser, without customer media or a binary fixture.
@@ -37,6 +43,7 @@ test('image export, local video playback, overlay, persistence and embeds', asyn
     return { bytes: Array.from(new Uint8Array(await blob.arrayBuffer())), mime }
   })
   test.info().annotations.push({ type: 'playback-format', description: clip.mime })
+  await openPanel(page, 'Media')
   await page.getByLabel('Media Type').selectOption('video')
   await page.getByLabel('Choose Video').setInputFiles({ name: clip.mime === 'video/mp4' ? 'test.mp4' : 'test.webm', mimeType: clip.mime, buffer: Buffer.from(clip.bytes) })
   await expect(page.getByRole('status')).toHaveText('Uploaded')
@@ -49,6 +56,7 @@ test('image export, local video playback, overlay, persistence and embeds', asyn
   const videoBox = await video.boundingBox()
   expect(overlayBox!.y).toBeGreaterThan(videoBox!.y)
   expect(overlayBox!.y + overlayBox!.height).toBeLessThan(videoBox!.y + videoBox!.height)
+  await page.getByRole('tab', { name: 'Export' }).click()
   await expect(page.getByRole('button', { name: 'Export PNG', exact: true })).toBeDisabled()
   const src = await video.getAttribute('src')
   expect(src).toMatch(/^http:\/\/127\.0\.0\.1:8100\/media\/.+\.(mp4|webm)$/)
@@ -62,6 +70,7 @@ test('image export, local video playback, overlay, persistence and embeds', asyn
   await expect(page.locator('.canvas-hero-image')).toBeVisible()
   await project.selectOption(initialId)
   await expect(video).toHaveAttribute('src', src!)
+  await openPanel(page, 'Media')
   await page.getByLabel('loop', { exact: true }).uncheck()
   expect(await video.evaluate((element: HTMLVideoElement) => element.loop)).toBe(false)
 
@@ -83,16 +92,19 @@ test('image export, local video playback, overlay, persistence and embeds', asyn
   await project.selectOption(otherId)
   await project.selectOption(initialId)
   await expect(iframe).toHaveAttribute('src', /aqz-KE-bpKQ/)
+  await openPanel(page, 'Media')
   await page.getByLabel('Media Type').selectOption('image')
   await expect(page.locator('.canvas-hero-image')).toBeVisible()
+  await page.getByRole('tab', { name: 'Export' }).click()
   await expect(page.getByRole('button', { name: 'Export PNG', exact: true })).toBeEnabled()
   await project.selectOption('demo-real-estate')
-  const phoneInput = page.getByLabel('Phone number', { exact: true })
+  const phoneInput = page.getByLabel('Call destination number', { exact: true })
   const chatInput = page.getByLabel('KakaoTalk URL')
   const bookingInput = page.getByLabel('Booking URL')
   const cards = page.locator('.visual-action-card')
   await expect(cards).toHaveCount(3)
   await expect(cards.and(page.getByRole('link'))).toHaveCount(0)
+  await openPanel(page, 'CTA / Contact')
   await phoneInput.fill('tel:01012345678')
   await chatInput.fill('https://open.kakao.com/')
   await bookingInput.fill('https://www.acme-realty.example/visit')
@@ -124,6 +136,7 @@ test('image export, local video playback, overlay, persistence and embeds', asyn
   await expect(bookingPage).toHaveURL(bookingUrl)
   await bookingPage.close()
 
+  await openPanel(page, 'Media')
   await page.getByLabel('Media Type').selectOption('video')
   await page.getByLabel('Choose Video').setInputFiles({ name: clip.mime === 'video/mp4' ? 'test.mp4' : 'test.webm', mimeType: clip.mime, buffer: Buffer.from(clip.bytes) })
   await expect(page.getByRole('status')).toHaveText('Uploaded')
@@ -162,13 +175,18 @@ test('a pending upload cannot overwrite a new media selection or concurrent edit
     await gate
     await route.fulfill({ json: { filename: 'late.mp4', url: 'http://127.0.0.1:8100/media/late.mp4' } }).catch(() => {})
   })
+  await openPanel(page, 'Media')
   await page.getByLabel('Media Type').selectOption('video')
   await page.getByLabel('Choose Video').setInputFiles({ name: 'late.mp4', mimeType: 'video/mp4', buffer: Buffer.from('test') })
   await expect(page.getByRole('status')).toHaveText('Uploading...')
+  await openPanel(page, 'Content')
   await page.getByLabel('Headline', { exact: true }).fill('Keep this edit')
+  await openPanel(page, 'Media')
   await page.getByLabel('Media Type').selectOption('image')
   release()
   await expect(page.locator('.canvas-hero-image')).toBeVisible()
+  await openPanel(page, 'Content')
   await expect(page.getByLabel('Headline', { exact: true })).toHaveValue('Keep this edit')
+  await openPanel(page, 'Media')
   await expect(page.getByLabel('Media Type')).toHaveValue('image')
 })

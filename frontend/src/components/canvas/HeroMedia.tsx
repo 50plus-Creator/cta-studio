@@ -6,8 +6,10 @@ import SemanticIcon from './SemanticIcon'
 import { actionHref } from '../../utils/actionLinks'
 import { bindVideoSound } from '../../utils/videoSound'
 import { isDigitalSignage } from '../../utils/advertising'
+import { useUiLanguage } from '../../uiLanguage'
 
 const Video = ({ project, overlay, hiddenOverlay }: { project: CTAProject; overlay: ReactNode; hiddenOverlay: ReactNode }) => {
+  const { t } = useUiLanguage()
   const media = project.assets.media!
   const signage = isDigitalSignage(project)
   const autoplay = signage || media.autoplay !== false
@@ -61,7 +63,7 @@ const Video = ({ project, overlay, hiddenOverlay }: { project: CTAProject; overl
             playError = retryError
           }
         }
-        if (active) setBlocked(`Playback did not start automatically. Use Play. ${playError instanceof Error ? playError.name : ''}`)
+        if (active) setBlocked(playError instanceof Error ? playError.name : 'Autoplay')
       }
     })
     return () => { active = false }
@@ -83,8 +85,8 @@ const Video = ({ project, overlay, hiddenOverlay }: { project: CTAProject; overl
       onTimeUpdate={sync} onDurationChange={sync} onLoadedMetadata={sync} onCanPlay={sync} onPlay={sync} onPlaying={sync} onPause={sync} onSeeking={sync} onSeeked={sync} onEnded={sync} onEmptied={sync} onError={sync} onStalled={sync} onWaiting={sync} />
     {hasSpeaker && <button ref={speaker} className="canvas-video-sound" type="button" aria-label="Enable video sound" aria-pressed="false"><SemanticIcon icon={{ name: 'speaker' }} /></button>}
     {visible && !failure ? overlay : mode !== 'hidden' && hiddenOverlay}
-    {failure && <div className="media-playback-error" role="alert">Video playback failed.<details><summary>Playback diagnostics</summary><code style={{ overflowWrap: 'anywhere' }}>{failure}</code></details></div>}
-    {!failure && !signage && blocked && <div className="media-playback-error" role="status">{blocked}</div>}
+    {failure && <div className="media-playback-error" role="alert">{t('Video playback failed.')}<details><summary>{t('Playback diagnostics')}</summary><code style={{ overflowWrap: 'anywhere' }}>{failure}</code></details></div>}
+    {!failure && !signage && blocked && <div className="media-playback-error" role="status">{t('Playback did not start automatically. Use Play.')} {blocked}</div>}
   </>
 }
 

@@ -1,12 +1,18 @@
+import { useUiLanguage } from '../../uiLanguage'
+import CanvasEditing from './CanvasEditing'
 import { useLayoutEffect, useRef, useState } from 'react'
 import type { CTAProject, CTATemplateDefinition } from '../../types/template'
 import TemplateRenderer from './TemplateRenderer'
 import { canvasHeight, canvasWidth } from '../../utils/canvasSections'
 
 type ZoomMode = 'fit' | '25' | '33' | '50'
-type Props = { project: CTAProject; template: CTATemplateDefinition }
+type Props = { project: CTAProject; template: CTATemplateDefinition; editHost: HTMLDivElement | null; onChange: (project: CTAProject) => void }
 
-const CanvasWorkspace = ({ project, template }: Props) => {
+const CanvasWorkspace = ({ project, template, editHost, onChange }: Props) => {
+  const { t } = useUiLanguage()
+  const [editing, setEditing] = useState(false)
+  const editTools = useRef<HTMLDivElement>(null)
+  const canvasRef = useRef<HTMLDivElement>(null)
   const workspaceRef = useRef<HTMLDivElement>(null)
   const [zoom, setZoom] = useState<ZoomMode>('fit')
   const [fitScale, setFitScale] = useState(.33)
@@ -28,16 +34,19 @@ const CanvasWorkspace = ({ project, template }: Props) => {
   return (
     <main className="canvas-workspace" ref={workspaceRef}>
       <div className="canvas-toolbar">
-        <div><span>Visual canvas</span><strong>{width} × {height}</strong></div>
-        <div className="zoom-control" aria-label="Canvas zoom">
-          {(['fit', '25', '33', '50'] as ZoomMode[]).map((option) => <button type="button" className={zoom === option ? 'active' : ''} onClick={() => setZoom(option)} key={option}>{option === 'fit' ? 'Fit' : `${option}%`}</button>)}
+        <div><span>{t("Visual canvas")}</span><strong>{width} × {height}</strong></div>
+        <button type="button" aria-pressed={editing} onClick={() => setEditing(!editing)}>{t("Edit Canvas")}</button>
+        <div className="zoom-control" aria-label={t("Canvas zoom")}>
+          {(['fit', '25', '33', '50'] as ZoomMode[]).map((option) => <button type="button" className={zoom === option ? 'active' : ''} onClick={() => setZoom(option)} key={option}>{option === 'fit' ? t("Fit") : `${option}%`}</button>)}
         </div>
       </div>
+      <div ref={editTools} />
       <div className="canvas-viewport">
         <div className="canvas-scale-frame" style={{ width: width * scale, height: height * scale }}>
-          <div className="visual-canvas" style={{ width, height, transform: `scale(${scale})`, backgroundColor: project.visual.background, backgroundImage: project.assets.background?.src ? `url(${project.assets.background.src})` : undefined }} lang={project.locale}>
+          <div ref={canvasRef} className="visual-canvas" style={{ width, height, transform: `scale(${scale})`, backgroundColor: project.visual.background, backgroundImage: project.assets.background?.src ? `url(${project.assets.background.src})` : undefined }} lang={project.locale}>
             <TemplateRenderer project={project} template={template} />
           </div>
+          {editing && <CanvasEditing key={project.id} project={project} canvasRef={canvasRef} tools={editTools.current!} editHost={editHost} onChange={onChange} />}
         </div>
       </div>
     </main>

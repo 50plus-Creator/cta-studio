@@ -11,7 +11,7 @@ export type IntegrationOutputType = 'json' | 'api'
 export type ContactField = 'website' | 'phone' | 'email' | 'location' | 'qrDestination'
 export type MetadataValue = string | number | boolean | string[]
 export type TextStyleRole = 'eyebrow' | 'headline' | 'supporting' | 'body' | 'caption' | 'ctaLabel' | 'ctaSubtitle'
-export type VisualSectionType = 'brand' | 'headline' | 'hero' | 'features' | 'actions' | 'contact' | 'footer'
+export type VisualSectionType = 'brand' | 'headline' | 'hero' | 'features' | 'actions' | 'contact' | 'footer' | 'text' | 'image'
 export type SectionVariant = 'default' | 'audience-cards' | 'icon-grid' | 'premium-cards' | 'qr-panel'
 export type SemanticIconName = 'phone' | 'chat' | 'calendar' | 'shopping-bag' | 'speaker' | 'monitor' | 'support' | 'mail' | 'link' | 'administrator' | 'teacher' | 'student' | 'ai-learning' | 'analytics' | 'classroom' | 'growth'
 export type IconReference = { name?: SemanticIconName; assetId?: string; src?: string }
@@ -32,8 +32,16 @@ export type SectionStyle = {
   actionCards?: Record<ActionStyle, ActionCardVisual>
   textStyles: Partial<Record<TextStyleRole, TextStyle>>
 }
-export type VisualSection = { id: string; type: VisualSectionType; variant?: SectionVariant; order: number; visible: boolean; contentKey?: string; itemVisuals?: SectionItemVisual[]; layout: SectionLayout; style: SectionStyle }
-export type VisualCanvasConfig = { width: 1080; height: 1920; background: string; sections: VisualSection[] }
+export type CanvasFrame = { x: number; y: number; width: number; height: number }
+export type SignageItemKey = 'phone' | 'kakao' | 'purchase' | 'website' | 'booking' | 'qr'
+export type SignageItem = {
+  visible?: boolean
+  text?: Partial<LocalizedText>
+  frame?: CanvasFrame
+  style?: Partial<TextStyle>
+}
+export type VisualSection = { id: string; type: VisualSectionType; frame?: CanvasFrame; phoneFrame?: CanvasFrame; qrFrame?: CanvasFrame; phoneFontSize?: number; image?: AssetReference; variant?: SectionVariant; order: number; visible: boolean; contentKey?: string; itemVisuals?: SectionItemVisual[]; layout: SectionLayout; style: SectionStyle }
+export type VisualCanvasConfig = { width: 1080; height: 1920; background: string; sections: VisualSection[]; readablePreset?: true }
 export type LocalizedSectionContent = { eyebrow?: string; title?: string; supporting?: string; items?: Array<{ title: string; text?: string }> }
 
 export type FontReference = {
@@ -80,6 +88,7 @@ export type CTAProject = {
   content: Record<Locale, LocalizedContent>
   actions: CTAAction[]
   contact: {
+    signage?: Partial<Record<SignageItemKey, SignageItem>>
     title?: LocalizedText
     description?: LocalizedText
     website?: string
