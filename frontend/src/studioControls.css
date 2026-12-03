@@ -179,6 +179,48 @@
   font: inherit;
 }
 
+.studio .panel button.template-import-trigger {
+  width: 100%;
+  margin-top: 5px;
+  padding: 5px 7px;
+  text-align: start;
+}
+
+.template-import-trigger span {
+  display: inline-block;
+  padding: 2px 6px;
+  border: 1px solid var(--brand-border);
+  border-radius: 4px;
+}
+
+.studio .template-import-dialog {
+  box-sizing: border-box;
+  width: min(420px, calc(100% - 32px));
+  padding: 16px;
+  border: 1px solid var(--brand-border);
+  border-radius: var(--brand-panel-radius);
+  background: var(--brand-paper);
+  color: var(--brand-ink);
+  box-shadow: var(--brand-shadow);
+  font: var(--control-font)/1.4 var(--brand-font);
+}
+
+.studio .template-import-dialog::backdrop { background: #18395059; }
+.studio .template-import-dialog h2 { margin: 0; font-size: 16px; }
+.studio .template-import-dialog p { margin: var(--control-gap) 0; overflow-wrap: anywhere; }
+.studio .template-import-dialog ul {
+  display: grid;
+  gap: var(--control-gap);
+  max-height: min(240px, 45vh);
+  overflow: auto;
+  margin: 12px 0;
+  padding: 3px;
+  list-style: none;
+}
+.studio .template-import-dialog li button { width: 100%; text-align: start; }
+.studio .template-import-dialog button:hover { background: var(--brand-mint); }
+.studio .template-import-dialog form { display: flex; justify-content: flex-end; }
+
 .studio .studio-header {
   flex-wrap: wrap;
   gap: var(--control-gap);

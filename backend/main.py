@@ -6,7 +6,7 @@ from fastapi import FastAPI, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict
-from backend.workspace import router as workspace_router
+from backend.workspace import asset_reader, router as workspace_router
 
 from backend.services.ai_cta_service import (
     CTAServiceConfigurationError,
@@ -29,6 +29,7 @@ class GenerateCTARequest(BaseModel):
 
 app = FastAPI(title="CTA Studio API")
 app.include_router(workspace_router)
+app.include_router(asset_reader)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:5180", "http://127.0.0.1:5180"],

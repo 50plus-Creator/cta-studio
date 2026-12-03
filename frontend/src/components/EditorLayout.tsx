@@ -16,7 +16,7 @@ import type { CTAProject } from '../types/template'
 import { exportCanvasToPng } from '../utils/exportCanvas'
 import { chooseExportFile, chooseNamedFile, downloadHtml, downloadStandaloneHtml, openHtmlPreview, writeExportFile } from '../utils/exportHtml'
 import { loadProjectLocal, loadProjectsLocal, loadSavedProjectsLocal, saveProjectLocal } from '../utils/projectStorage'
-import { defaultWorkspace, openWorkspace, readWorkspaceRoot, rememberWorkspace, writeWorkspaceExport, writeWorkspaceProject } from '../utils/workspaceApi'
+import { defaultWorkspace, openWorkspace, readWorkspaceRoot, rememberWorkspace, renderWorkspaceAssets, workspaceAssetUrl, writeWorkspaceExport, writeWorkspaceProject } from '../utils/workspaceApi'
 import type { Workspace, WorkspaceFile, WorkspaceTemplate } from '../utils/workspaceApi'
 
 const createInitialProjects = () =>
@@ -407,6 +407,25 @@ const Editor = ({ workspace, onWorkspaceChange }: { workspace: Workspace | null;
     if (await saveProjectAs(design, name)) setEditing(null)
   }
 
+  const applyTemplate = () => {
+    if (editing) return false
+    const design = templates.find((item) => item.design.id === selectedTemplate)?.design
+      ?? mockCTAProjects.find((item) => item.template.id === selectedTemplate)
+    if (!design) return false
+    const current = projectsRef.current[activeProjectId]
+    const name = current.project.name
+    if (!window.confirm(t('Apply this template and replace the content of "{name}"?', { name }))) return false
+
+    const next = structuredClone(design)
+    next.id = current.id
+    next.project.name = name
+    setDraftName(null)
+    setSaveError('')
+    setProjectSaveLocation('')
+    updateProject(next)
+    return true
+  }
+
   const settings: Omit<SettingsProps, 'area'> = {
     templateEditing: Boolean(editing),
     templateFeedback: editing ? templateFeedback : null,
@@ -450,7 +469,7 @@ const Editor = ({ workspace, onWorkspaceChange }: { workspace: Workspace | null;
     isExporting,
     onPreview: () => {
       const canvas = document.getElementById('cta-export-canvas')
-      if (canvas) openHtmlPreview(canvas, project)
+      if (canvas) openHtmlPreview(canvas, renderWorkspaceAssets(project, workspace?.root ?? ''))
     },
     onHtmlExport: async (format) => {
       const canvas = document.getElementById('cta-export-canvas')
@@ -460,7 +479,7 @@ const Editor = ({ workspace, onWorkspaceChange }: { workspace: Workspace | null;
       setHtmlExportState(format)
       try {
         const name = validateFilename(draftName ?? project.project.name)
-        const exportProject = { ...project, project: { ...project.project, name } }
+        const exportProject = renderWorkspaceAssets({ ...project, project: { ...project.project, name } }, workspace?.root ?? '')
         const download = format === 'html' ? downloadStandaloneHtml : downloadHtml
         if (workspace) {
           await download(canvas, exportProject, template, async (filename, blob) => {
@@ -509,6 +528,10 @@ const Editor = ({ workspace, onWorkspaceChange }: { workspace: Workspace | null;
         </details>
         <TemplatePanel templates={templates} workspaceRoot={workspace?.root ?? ''}
           selected={selectedTemplate} onSelect={setSelectedTemplate}
+          onImport={(item) => {
+            setTemplates((items) => [...items.filter((current) => current.design.id !== item.design.id), item])
+            setSelectedTemplate(item.design.id)
+          }}
           onBlank={(image, reference) => {
             const design = blankDesign(project)
             if (image && reference) design.metadata.designReference = image
@@ -517,7 +540,14 @@ const Editor = ({ workspace, onWorkspaceChange }: { workspace: Workspace | null;
           }}
           onSave={saveTemplate}
           onEdit={(original) => { void openDesign(original.design, original) }}
+          onApply={editing ? undefined : applyTemplate}
           onUse={useTemplate}
+          onExport={async (record) => {
+            if (!workspace) return
+            const name = validateFilename(record.design.project.name) + '.json'
+            await writeWorkspaceExport(workspace.root, name, new Blob([JSON.stringify(record, null, 2)], { type: 'application/json' }))
+            void refreshExports().catch(reportLibraryError)
+          }}
           onUseBuiltIn={async (id, name) => {
             const seed = mockCTAProjects.find((item) => item.template.id === id)
             if (!seed) throw new Error('Built-in template unavailable.')
@@ -530,12 +560,12 @@ const Editor = ({ workspace, onWorkspaceChange }: { workspace: Workspace | null;
           <label>{t("Decorative graphic reference")}<input value={project.assets.decorative?.src ?? ''} placeholder={t("Optional visual decoration")} onChange={(event) => updateProject({ ...project, assets: { ...project.assets, decorative: { ...project.assets.decorative, src: event.target.value || undefined } } })} /></label>
           <label>{t("QR image reference")}<input value={project.contact.qrImage?.src ?? ''} placeholder={t("Optional QR image; destination remains separate")} onChange={(event) => updateProject({ ...project, contact: { ...project.contact, qrImage: { ...project.contact.qrImage, src: event.target.value || undefined } } })} /></label>
           <label>{t("Hero image reference")}<input value={project.assets.hero?.src ?? ''} placeholder={t("Asset URL or reference")} onChange={(event) => updateProject({ ...project, assets: { ...project.assets, hero: { ...project.assets.hero, src: event.target.value } } })} /></label>
-          {typeof project.metadata.designReference === 'string' && <img style={{ maxWidth: '100%' }} alt={t("Design reference")} src={project.metadata.designReference} />}
+          {typeof project.metadata.designReference === 'string' && <img style={{ maxWidth: '100%' }} alt={t("Design reference")} src={workspaceAssetUrl(workspace?.root ?? '', project.metadata.designReference)} />}
         </details>
         {libraryError && <p role="alert">{message(libraryError)}</p>}
-        <ContentPanel data={project} template={template} onChange={updateProject} />
+        <ContentPanel data={project} template={template} workspaceRoot={workspace?.root ?? ''} onChange={updateProject} />
       </aside>
-      <Preview data={project} template={template} editHost={editHost} onChange={updateProject} />
+      <Preview data={project} template={template} editHost={editHost} workspaceRoot={workspace?.root ?? ''} onChange={updateProject} />
       <SettingsPanel {...settings} area="right" editHostRef={setEditHost} exportFiles={<>
         {workspace && <button type="button" onClick={() => void refreshExports().catch(reportLibraryError)}>{t("Refresh Workspace exports")}</button>}
         {exports.length > 0 && <ul>{exports.map((file) => <li key={file.name}>

@@ -71,6 +71,33 @@ class MediaTests(unittest.TestCase):
         response = self.client.get("/api/health", headers={"Origin": "https://example.com"})
         self.assertNotIn("access-control-allow-origin", response.headers)
 
+    def test_workspace_media_stays_with_the_selected_root(self):
+        client = TestClient(main.app, client=("127.0.0.1", 50000))
+        origin = {"Origin": "http://localhost:5180"}
+        api = "/api/workspace"
+        roots = [Path(self.directory.name) / label for label in ("original", "copy")]
+        for root in roots:
+            self.assertEqual(client.post(f"{api}/open", headers=origin, json={"root": str(root)}).status_code, 200)
+        payload = b"local-media"
+        upload = client.post(f"{api}/assets", headers=origin, params={"root": str(roots[0])},
+                             files={"file": ("clip.mp4", payload, "video/mp4")})
+        self.assertEqual(upload.status_code, 200)
+        record = upload.json()
+        asset = roots[0] / record["url"]
+        self.assertEqual(asset.read_bytes(), payload)
+        self.assertEqual(asset.parent, roots[0] / "Assets")
+        name = record["filename"]
+        self.assertEqual(client.get(f"{api}/assets", headers=origin, params={"root": str(roots[0])}).json(), [name])
+        params = {"root": str(roots[1]), "name": name}
+        self.assertEqual(client.get(f"{api}/asset-file", params=params, headers=origin).status_code, 404)
+        (roots[1] / record["url"]).write_bytes(payload)
+        partial = client.get(f"{api}/asset-file", params=params,
+                             headers={"Referer": "http://localhost:5180/", "Range": "bytes=0-4"})
+        self.assertEqual((partial.status_code, partial.content), (206, payload[:5]))
+        self.assertEqual(client.get(f"{api}/asset-file", params=params).status_code, 403)
+        params["name"] = "../Assets/" + name
+        self.assertEqual(client.get(f"{api}/asset-file", params=params, headers=origin).status_code, 404)
+
 
 if __name__ == "__main__":
     unittest.main()

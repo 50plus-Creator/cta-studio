@@ -6,7 +6,7 @@ import MediaPanel from './MediaPanel'
 import { actionHref, actionTypes } from '../../utils/actionLinks'
 import { isDigitalSignage, signagePhone } from '../../utils/advertising'
 
-type Props = { data: CTAProject; template: CTATemplateDefinition; onChange: (data: CTAProject) => void }
+type Props = { data: CTAProject; template: CTATemplateDefinition; workspaceRoot: string; onChange: (data: CTAProject) => void }
 
 const projectTypes: Record<ProjectType, string> = {
   'real-estate': 'Real estate',
@@ -17,7 +17,7 @@ const projectTypes: Record<ProjectType, string> = {
   generic: 'General',
 }
 
-const ContentPanel = ({ data, template, onChange }: Props) => {
+const ContentPanel = ({ data, template, workspaceRoot, onChange }: Props) => {
   const { t } = useUiLanguage()
   const fields = projectFieldDefinitions[data.project.projectType] ?? []
   const locale = data.locale
@@ -50,7 +50,7 @@ const ContentPanel = ({ data, template, onChange }: Props) => {
         return <section className="template-copy-section" key={section.id}><strong>{t(section.type)} · {section.variant && t(section.variant)}</strong><label>{t("Eyebrow")}<input value={copy.eyebrow ?? ''} onChange={(event) => updateCopy({ eyebrow: event.target.value })} /></label><label>{t("Title")}<input value={copy.title ?? ''} onChange={(event) => updateCopy({ title: event.target.value })} /></label>{copy.items?.map((item, index) => <div className="action-fields" key={`${item.title}-${index}`}><label>{t("Item")}{' '}{index + 1}<input value={item.title} onChange={(event) => updateCopy({ items: copy.items?.map((current, itemIndex) => itemIndex === index ? { ...current, title: event.target.value } : current) })} /></label><label>{t("Description")}<input value={item.text ?? ''} onChange={(event) => updateCopy({ items: copy.items?.map((current, itemIndex) => itemIndex === index ? { ...current, text: event.target.value } : current) })} /></label></div>)}</section>
       })}
       </details>
-      <details><summary>{t("Media")}</summary><MediaPanel key={data.id} data={data} onChange={onChange} /></details>
+      <details><summary>{t("Media")}</summary><MediaPanel key={data.id} data={data} workspaceRoot={workspaceRoot} onChange={onChange} /></details>
       <details><summary>{t("CTA / Contact")}</summary>
       {!signage && <section>
         <strong>{t("CTA actions")}</strong>

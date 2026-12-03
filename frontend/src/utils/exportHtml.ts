@@ -5,6 +5,7 @@ import baseCss from '../index.css?inline'
 import type { CTAProject, CTATemplateDefinition } from '../types/template'
 import { bindVideoSound } from './videoSound'
 import { PackageAssets } from './packageAssets'
+import { isWorkspaceAssetUrl } from './workspaceApi'
 import { canvasWidth } from './canvasSections'
 import { isDigitalSignage } from './advertising'
 
@@ -152,7 +153,7 @@ const runtime = (width: number, height: number) => `
 
 const mainAdMarkup = (src?: string, signage = false) => src ? `
   <section id="main-ad" aria-label="Main advertisement">
-    <video src="${escapeHtml(src)}" autoplay muted playsinline${signage ? '' : ' controls'} data-volume="1" data-prefer-muted="false"></video>
+    <video${isWorkspaceAssetUrl(src) ? ' crossorigin="anonymous"' : ''} src="${escapeHtml(src)}" autoplay muted playsinline${signage ? '' : ' controls'} data-volume="1" data-prefer-muted="false"></video>
     ${signage ? '' : `<button class="canvas-video-sound" type="button" aria-label="Enable video sound" aria-pressed="false">
       <svg viewBox="0 0 28 28" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2">
         <path d="M4 10h5l6-5v18l-6-5H4Z M19 10a6 6 0 0 1 0 8 M22 7a10 10 0 0 1 0 14"/>
@@ -174,7 +175,11 @@ const projectFonts = (project: CTAProject, template: CTATemplateDefinition) => [
 ]
 
 export const openHtmlPreview = (canvas: HTMLElement, project: CTAProject) => {
-  const html = htmlDocument(project, copyCanvas(canvas, project),
+  const snapshot = copyCanvas(canvas, project)
+  for (const element of snapshot.querySelectorAll('img[src], video[src]')) {
+    if (isWorkspaceAssetUrl(element.getAttribute('src') ?? '')) element.setAttribute('crossorigin', 'anonymous')
+  }
+  const html = htmlDocument(project, snapshot,
     `<base href="${escapeHtml(document.baseURI)}"><style>${styles}</style>`,
     `<script>${runtime(canvasWidth(project), canvas.offsetHeight)}</script>`, project.assets.mainAdVideo?.src?.trim())
   const url = URL.createObjectURL(new Blob([html], { type: 'text/html;charset=utf-8' }))

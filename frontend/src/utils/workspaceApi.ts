@@ -36,6 +36,39 @@ export const writeWorkspaceProject = (root: string, project: CTAProject, options
 export const writeWorkspaceExport = (root: string, name: string, blob: Blob) =>
   request<WorkspaceFile>('/export?' + new URLSearchParams({ root, name }), { method: 'POST', body: blob })
 
+export const listWorkspaceAssets = (root: string) =>
+  request<string[]>('/assets?' + new URLSearchParams({ root }))
+
+export const workspaceAssetUrl = (root: string, src: string) =>
+  root && src.startsWith('Assets/')
+    ? endpoint + '/asset-file?' + new URLSearchParams({ root, name: src.slice('Assets/'.length) })
+    : src
+
+export const isWorkspaceAssetUrl = (src: string) => src.startsWith(endpoint + '/asset-file?')
+
+export function renderWorkspaceAssets(project: CTAProject, root: string): CTAProject {
+  if (!root) return project
+  const resolve = <T extends { src?: string }>(asset: T | undefined): T | undefined =>
+    asset?.src?.startsWith('Assets/') ? { ...asset, src: workspaceAssetUrl(root, asset.src) } : asset
+  return {
+    ...project,
+    assets: {
+      ...project.assets,
+      logo: resolve(project.assets.logo),
+      hero: resolve(project.assets.hero),
+      background: resolve(project.assets.background),
+      decorative: resolve(project.assets.decorative),
+      media: resolve(project.assets.media),
+      mainAdVideo: resolve(project.assets.mainAdVideo),
+    },
+    contact: { ...project.contact, qrImage: resolve(project.contact.qrImage) },
+    visual: { ...project.visual, sections: project.visual.sections.map((section) => ({
+      ...section, image: resolve(section.image),
+      itemVisuals: section.itemVisuals?.map((item) => ({ ...item, image: resolve(item.image) })),
+    })) },
+  }
+}
+
 export type WorkspaceTemplate = { version: 1; design: CTAProject }
 
 export const listWorkspaceTemplates = (root: string) =>

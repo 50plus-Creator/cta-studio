@@ -4,11 +4,12 @@ import { useLayoutEffect, useRef, useState } from 'react'
 import type { CTAProject, CTATemplateDefinition } from '../../types/template'
 import TemplateRenderer from './TemplateRenderer'
 import { canvasHeight, canvasWidth } from '../../utils/canvasSections'
+import { renderWorkspaceAssets } from '../../utils/workspaceApi'
 
 type ZoomMode = 'fit' | '25' | '33' | '50'
-type Props = { project: CTAProject; template: CTATemplateDefinition; editHost: HTMLDivElement | null; onChange: (project: CTAProject) => void }
+type Props = { project: CTAProject; template: CTATemplateDefinition; editHost: HTMLDivElement | null; workspaceRoot: string; onChange: (project: CTAProject) => void }
 
-const CanvasWorkspace = ({ project, template, editHost, onChange }: Props) => {
+const CanvasWorkspace = ({ project, template, editHost, workspaceRoot, onChange }: Props) => {
   const { t } = useUiLanguage()
   const [editing, setEditing] = useState(false)
   const editTools = useRef<HTMLDivElement>(null)
@@ -30,6 +31,8 @@ const CanvasWorkspace = ({ project, template, editHost, onChange }: Props) => {
   }, [height, width])
 
   const scale = zoom === 'fit' ? Math.max(.1, fitScale) : Number(zoom) / 100
+  const renderedProject = renderWorkspaceAssets(project, workspaceRoot)
+  const background = renderedProject.assets.background?.src
 
   return (
     <main className="canvas-workspace" ref={workspaceRef}>
@@ -43,8 +46,8 @@ const CanvasWorkspace = ({ project, template, editHost, onChange }: Props) => {
       <div ref={editTools} />
       <div className="canvas-viewport">
         <div className="canvas-scale-frame" style={{ width: width * scale, height: height * scale }}>
-          <div ref={canvasRef} className="visual-canvas" style={{ width, height, transform: `scale(${scale})`, backgroundColor: project.visual.background, backgroundImage: project.assets.background?.src ? `url(${project.assets.background.src})` : undefined }} lang={project.locale}>
-            <TemplateRenderer project={project} template={template} />
+          <div ref={canvasRef} className="visual-canvas" style={{ width, height, transform: `scale(${scale})`, backgroundColor: project.visual.background, backgroundImage: background ? `url(${background})` : undefined }} lang={project.locale}>
+            <TemplateRenderer project={renderedProject} template={template} />
           </div>
           {editing && <CanvasEditing key={project.id} project={project} canvasRef={canvasRef} tools={editTools.current!} editHost={editHost} onChange={onChange} />}
         </div>

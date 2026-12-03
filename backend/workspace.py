@@ -1,5 +1,6 @@
 import json
 import re
+from os import environ
 from hashlib import sha256
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -7,19 +8,33 @@ from threading import Lock
 from unicodedata import normalize
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, UploadFile
 from pydantic import BaseModel, Field
 from fastapi.responses import FileResponse
 
 
-def local_editor(request: Request):
+EDITOR_ORIGINS = {"http://localhost:5180", "http://127.0.0.1:5180"}
+
+
+def local_editor(request: Request, allow_media_referrer: bool = False):
+    origin = request.headers.get("origin")
+    if origin is None and allow_media_referrer:
+        referrer = request.headers.get("referer", "")
+        origin = next((value for value in EDITOR_ORIGINS if referrer.startswith(value + "/")), None)
     if (request.client is None or request.client.host not in {"127.0.0.1", "::1"}
-            or request.headers.get("origin") not in {"http://localhost:5180", "http://127.0.0.1:5180"}):
+            or origin not in EDITOR_ORIGINS):
         raise HTTPException(403, "Workspace is available only to the local editor.")
 
 
-router = APIRouter(prefix="/api/workspace", dependencies=[Depends(local_editor)])
+def require_local_editor(request: Request):
+    local_editor(request)
+
+
+router = APIRouter(prefix="/api/workspace", dependencies=[Depends(require_local_editor)])
+asset_reader = APIRouter(prefix="/api/workspace")
 FOLDERS = ("Projects", "Templates", "Assets", "Exports", "Backups", "Cache")
+ASSET_EXTENSIONS = {".mp4", ".webm", ".png", ".jpg", ".jpeg", ".webp", ".gif"}
+EXPORT_EXTENSIONS = {".html", ".zip", ".png", ".json"}
 write_lock = Lock()
 
 
@@ -38,8 +53,7 @@ class SaveProject(BaseModel):
 
 @router.get("/default")
 def default_workspace():
-    drive = Path("D:/")
-    return {"root": str((drive if drive.is_dir() else Path.home() / "Documents") / "CTA_Studio_Workspace")}
+    return {"root": environ.get("CTA_STUDIO_WORKSPACE") or str(Path.home() / "Documents" / "CTA_Studio_Workspace")}
 
 
 def workspace_root(value: str):
@@ -97,6 +111,55 @@ def require_workspace(value: str):
     if not (root / ".cta-workspace").is_file():
         raise HTTPException(404, "Connect this Workspace before saving.")
     return root
+
+
+def is_workspace_asset(path: Path):
+    return path.suffix.lower() in ASSET_EXTENSIONS and not path.is_symlink() and path.is_file()
+
+
+@router.get("/assets")
+def list_assets(root: str):
+    directory = folder(require_workspace(root), "Assets")
+    return [path.name for path in sorted(directory.iterdir()) if is_workspace_asset(path)]
+
+
+@router.post("/assets")
+def upload_asset(root: str, file: UploadFile):
+    temporary = None
+    try:
+        suffix = Path(file.filename or "").suffix.lower()
+        if suffix not in ASSET_EXTENSIONS:
+            raise HTTPException(415, "Choose an MP4, WebM, PNG, JPEG, WebP or GIF file.")
+        directory = folder(require_workspace(root), "Assets")
+        label = re.sub(r'[^\w .-]', '_', Path(file.filename or "").stem).strip(' .')[:90].rstrip(' .')
+        name = f"{uuid4().hex}-{label}{suffix}" if label else uuid4().hex + suffix
+        size = 0
+        with NamedTemporaryFile(dir=directory, suffix=".tmp", delete=False) as stream:
+            temporary = Path(stream.name)
+            while chunk := file.file.read(1024 * 1024):
+                size += len(chunk)
+                if size > 512 * 1024 * 1024:
+                    raise HTTPException(413, "Media must be 512 MB or smaller.")
+                stream.write(chunk)
+        if not size:
+            raise HTTPException(400, "The media file is empty.")
+        temporary.replace(directory / name)
+        return {"filename": name, "url": f"Assets/{name}", "size": size}
+    finally:
+        file.file.close()
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
+
+
+@asset_reader.api_route("/asset-file", methods=["GET", "HEAD"])
+def asset_file(request: Request, root: str, name: str):
+    local_editor(request, allow_media_referrer=True)
+    if name in {".", ".."} or any(char in name for char in '/\\:\x00'):
+        raise HTTPException(404, "Workspace media file not found.")
+    path = folder(require_workspace(root), "Assets") / name
+    if not is_workspace_asset(path):
+        raise HTTPException(404, "Workspace media file not found.")
+    return FileResponse(path, headers={"X-Content-Type-Options": "nosniff"})
 
 
 @router.post("/open")
@@ -165,7 +228,8 @@ def save_project(body: SaveProject):
 @router.post("/export")
 async def save_export(request: Request, root: str, name: str):
     workspace = require_workspace(root)
-    if (not re.fullmatch(r'[^<>:"/\\|?*\x00-\x1f]{1,180}\.(html|zip|png)', name, re.IGNORECASE)
+    if (not re.fullmatch(r'[^<>:"/\\|?*\x00-\x1f]{1,180}\.[a-z]+', name, re.IGNORECASE)
+            or Path(name).suffix.lower() not in EXPORT_EXTENSIONS
             or name.startswith(".") or name.rsplit(".", 1)[0].strip() != name.rsplit(".", 1)[0]
             or name.rsplit(".", 1)[0].endswith(".")
             or re.match(r"^(CON|PRN|AUX|NUL|COM[1-9\u00b9\u00b2\u00b3]|LPT[1-9\u00b9\u00b2\u00b3]|CONIN\$|CONOUT\$)(\.|$)", name, re.IGNORECASE)):
@@ -232,7 +296,7 @@ def save_template(body: SaveTemplate):
 def available_exports(root: str):
     directory = folder(require_workspace(root), "Exports")
     return [p for p in sorted(directory.iterdir()) if p.is_file() and not p.is_symlink()
-            and p.suffix.lower() in {".html", ".zip", ".png"}]
+            and p.suffix.lower() in EXPORT_EXTENSIONS]
 
 
 @router.get("/exports")

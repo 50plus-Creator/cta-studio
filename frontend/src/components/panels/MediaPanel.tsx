@@ -1,19 +1,21 @@
 import { useUiLanguage } from '../../uiLanguage'
 import { useEffect, useRef, useState } from 'react'
 import type { CTAProject, MediaAsset, MediaType } from '../../types/template'
-import { uploadVideo } from '../../services/mediaApi'
+import { uploadMedia } from '../../services/mediaApi'
+import { listWorkspaceAssets } from '../../utils/workspaceApi'
 import { normalizeEmbedUrl } from '../../utils/media'
 import { isDigitalSignage } from '../../utils/advertising'
 
-type Props = { data: CTAProject; onChange: (project: CTAProject) => void }
+type Props = { data: CTAProject; workspaceRoot: string; onChange: (project: CTAProject) => void }
 
-const MediaPanel = ({ data, onChange }: Props) => {
+const MediaPanel = ({ data, workspaceRoot, onChange }: Props) => {
   const { t, message } = useUiLanguage()
   const media = data.assets.media
   const signage = isDigitalSignage(data)
   const type = media?.type ?? 'image'
   const [status, setStatus] = useState('')
   const [error, setError] = useState('')
+  const [workspaceAssets, setWorkspaceAssets] = useState<string[]>([])
   const [embedInput, setEmbedInput] = useState(type === 'embed' ? media?.src ?? '' : '')
   const latest = useRef({ data, onChange })
   const request = useRef<AbortController | null>(null)
@@ -34,7 +36,8 @@ const MediaPanel = ({ data, onChange }: Props) => {
     mainAdRequest.current = controller
     setMainAdStatus('Uploading main advertisement…')
     try {
-      const result = await uploadVideo(file, controller.signal)
+      if (!/\.mp4$/i.test(file.name)) throw new Error('The main advertisement must be an MP4 file.')
+      const result = await uploadMedia(file, controller.signal, workspaceRoot)
       if (controller.signal.aborted) return
       updateMainAd(result.url)
       setMainAdStatus('Main advertisement uploaded')
@@ -54,7 +57,7 @@ const MediaPanel = ({ data, onChange }: Props) => {
     setError('')
     updateMedia({ type: next, src: next === 'embed' ? normalizeEmbedUrl(embedInput) ?? '' : '', autoplay: true, muted: true, loop: true, ctaDisplay: next === 'embed' ? 'always' : 'last-seconds', ctaLastSeconds: 3 })
   }
-  const upload = async (file?: File) => {
+  const upload = async (file: File | undefined, type: 'video' | 'image') => {
     if (!file) return
     request.current?.abort()
     const controller = new AbortController()
@@ -62,10 +65,10 @@ const MediaPanel = ({ data, onChange }: Props) => {
     setError('')
     setStatus('Uploading...')
     try {
-      const result = await uploadVideo(file, controller.signal)
+      const result = await uploadMedia(file, controller.signal, workspaceRoot)
       if (controller.signal.aborted) return
       const current = latest.current.data.assets.media
-      updateMedia({ ...current, type: 'video', id: result.filename, src: result.url, alt: file.name })
+      updateMedia({ ...current, type, id: result.filename, src: result.url, alt: file.name })
       setStatus('Uploaded')
     } catch (cause) {
       if (controller.signal.aborted) return
@@ -74,9 +77,13 @@ const MediaPanel = ({ data, onChange }: Props) => {
     }
   }
 
+  const refreshAssets = () => {
+    if (workspaceRoot) void listWorkspaceAssets(workspaceRoot).then(setWorkspaceAssets).catch((cause: unknown) => setError(String(cause)))
+  }
+
   return <section className="media-panel">
     <strong>{t("Media")}</strong>
-    <label>{t("Main ad video path or URL")}<input value={data.assets.mainAdVideo?.src ?? ''} onChange={(event) => {
+    <label>{t("Main ad video path or URL")}<input list="workspace-main-videos" onFocus={refreshAssets} value={data.assets.mainAdVideo?.src ?? ''} onChange={(event) => {
       mainAdRequest.current?.abort()
       setMainAdStatus('')
       updateMainAd(event.target.value)
@@ -86,18 +93,27 @@ const MediaPanel = ({ data, onChange }: Props) => {
     <label>{t("Media Type")}<select value={type} onChange={(event) => chooseType(event.target.value as MediaType)}>
       <option value="image">{t("Image")}</option><option value="video">{t("Local Video")}</option><option value="embed">{t("Embed Video")}</option>
     </select></label>
+    {workspaceRoot && <>
+      <datalist id="workspace-main-videos">{workspaceAssets.filter((name) => /\.mp4$/i.test(name)).map((name) => <option key={name} value={`Assets/${name}`} />)}</datalist>
+      <datalist id="workspace-cta-videos">{workspaceAssets.filter((name) => /\.(mp4|webm)$/i.test(name)).map((name) => <option key={name} value={`Assets/${name}`} />)}</datalist>
+      <datalist id="workspace-cta-images">{workspaceAssets.filter((name) => /\.(png|jpe?g|webp|gif)$/i.test(name)).map((name) => <option key={name} value={`Assets/${name}`} />)}</datalist>
+      {type === 'image' && <>
+        <label>{t('Image path or URL')}<input list="workspace-cta-images" onFocus={refreshAssets} value={media?.src ?? ''} onChange={(event) => updateMedia({ type: 'image', src: event.target.value })} /></label>
+        <label>{t('Choose Image')}<input type="file" accept=".png,.jpg,.jpeg,.webp,.gif" onChange={(event) => { void upload(event.target.files?.[0], 'image'); event.target.value = '' }} /></label>
+      </>}
+    </>}
     {type === 'video' && <>
       <label>{t("BGM volume (%)")}<input type="number" min="0" max="100" value={Math.round((media?.volume ?? 1) * 100)} onChange={(event) => {
         const value = event.target.valueAsNumber
         if (Number.isFinite(value)) updateMedia({ ...media!, volume: Math.min(100, Math.max(0, value)) / 100 })
       }} /></label>
-      <label>{t("Video path or URL")}<input value={media?.src ?? ''} onChange={(event) => {
+      <label>{t("Video path or URL")}<input list="workspace-cta-videos" onFocus={refreshAssets} value={media?.src ?? ''} onChange={(event) => {
         request.current?.abort()
         setStatus('')
         setError('')
         updateMedia({ ...media, type: 'video', src: event.target.value, id: undefined, alt: undefined })
       }} /></label>
-      <label>{t("Choose Video")}<input type="file" accept=".mp4,.webm,video/mp4,video/webm" onChange={(event) => { void upload(event.target.files?.[0]); event.target.value = '' }} /></label>
+      <label>{t("Choose Video")}<input type="file" accept=".mp4,.webm,video/mp4,video/webm" onChange={(event) => { void upload(event.target.files?.[0], 'video'); event.target.value = '' }} /></label>
       <small>{t("MP4 / WebM · up to 512 MB")}</small>
       {media?.src && <small className="media-source">{media.alt ?? media.src}</small>}
     </>}
